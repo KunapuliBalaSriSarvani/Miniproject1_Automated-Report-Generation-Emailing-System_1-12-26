@@ -78,13 +78,18 @@ export function EmailDeliveryPage() {
     if (!reportId || !list.length) return;
     setSending(true);
     try {
-      await api.post('/api/emails/send', {
+      const res = await api.post<{ email_logs: EmailLogRecord[] }>('/api/emails/send', {
         report_id: reportId,
         recipients: list,
         subject: subject || undefined,
         body: body || undefined,
       });
-      toast(`Dispatched report to ${list.length} recipient(s).`, 'success');
+      const failed = res.email_logs.find((l) => l.status === 'Failed');
+      if (failed) {
+        toast(failed.error_message || 'Email delivery failed. See Delivery Tracking Log.', 'error');
+      } else {
+        toast(`Dispatched report to ${list.length} recipient(s) (${res.email_logs[0]?.status || 'Sent'}).`, 'success');
+      }
       await loadData();
     } catch (err: any) {
       toast(err.message, 'error');
@@ -96,8 +101,12 @@ export function EmailDeliveryPage() {
   const handleRetry = async (logId: string) => {
     setRetryingId(logId);
     try {
-      await api.post(`/api/emails/${logId}/retry`);
-      toast('Email retry dispatched.', 'success');
+      const res = await api.post<{ email_log: EmailLogRecord }>(`/api/emails/${logId}/retry`);
+      if (res.email_log.status === 'Failed') {
+        toast(res.email_log.error_message || 'Retry failed.', 'error');
+      } else {
+        toast(`Email retry ${res.email_log.status}.`, 'success');
+      }
       await loadData();
     } catch (err: any) {
       toast(err.message, 'error');
@@ -121,6 +130,15 @@ export function EmailDeliveryPage() {
         <Badge tone={r.status === 'Sent' ? 'emerald' : r.status === 'Failed' ? 'rose' : r.status === 'Simulated' ? 'blue' : 'amber'}>
           {r.status}
         </Badge>
+      ),
+    },
+    {
+      key: 'error_message',
+      label: 'Delivery Details',
+      render: (r) => (
+        <span className="text-xs text-slate-600 max-w-[260px] block truncate" title={r.error_message || r.provider_message_id || ''}>
+          {r.error_message || r.provider_message_id || 'Delivered'}
+        </span>
       ),
     },
     { key: 'retry_count', label: 'Retries', type: 'number' },

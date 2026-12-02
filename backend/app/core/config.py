@@ -24,10 +24,14 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24
 
-    # Email Provider ("auto" | "smtp" | "resend")
+    # Email Provider ("auto" | "smtp" | "resend" | "brevo")
     EMAIL_PROVIDER: str = "auto"
     RESEND_API_KEY: str = ""
     RESEND_FROM_EMAIL: str = "ReportFlow <onboarding@resend.dev>"
+
+    # Brevo HTTPS API (free 300/day, sends to ANY recipient using a verified Gmail — works on Render Free)
+    BREVO_API_KEY: str = ""
+    BREVO_FROM_EMAIL: str = ""
 
     # Gmail / Standard SMTP (delivers to ANY recipient without domain verification)
     SMTP_HOST: str = "smtp.gmail.com"
@@ -80,12 +84,20 @@ class Settings(BaseSettings):
         return bool(self.SMTP_HOST.strip() and self.SMTP_USER.strip() and self.SMTP_PASSWORD.strip())
 
     @property
+    def brevo_configured(self) -> bool:
+        return bool(self.BREVO_API_KEY.strip() and self.BREVO_FROM_EMAIL.strip())
+
+    @property
     def active_email_provider(self) -> str:
         mode = self.EMAIL_PROVIDER.strip().lower()
+        if mode == "brevo" and self.brevo_configured:
+            return "brevo"
         if mode == "smtp" and self.smtp_configured:
             return "smtp"
         if mode == "resend" and self.resend_configured:
             return "resend"
+        if self.brevo_configured:
+            return "brevo"
         if self.smtp_configured:
             return "smtp"
         if self.resend_configured:

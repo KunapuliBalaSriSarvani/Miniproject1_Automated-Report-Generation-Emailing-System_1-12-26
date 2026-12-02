@@ -25,9 +25,12 @@ def get_system_settings(user=Depends(get_current_user)):
             "ai_model": settings.AI_MODEL if settings.ai_configured else "ReportFlow Deterministic Engine",
             "resend_configured": settings.resend_configured,
             "smtp_configured": settings.smtp_configured,
+            "brevo_configured": settings.brevo_configured,
             "email_provider": settings.active_email_provider,
             "sender_email": (
-                (settings.SMTP_FROM_EMAIL or settings.SMTP_USER)
+                settings.BREVO_FROM_EMAIL
+                if settings.active_email_provider == "brevo"
+                else (settings.SMTP_FROM_EMAIL or settings.SMTP_USER)
                 if settings.active_email_provider == "smtp"
                 else settings.RESEND_FROM_EMAIL
             ),

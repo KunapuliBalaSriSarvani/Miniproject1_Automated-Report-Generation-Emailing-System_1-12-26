@@ -92,7 +92,32 @@ class EmailService:
         err_msg: Optional[str] = None
         active_provider = self.settings.active_email_provider
 
-        if active_provider == "smtp":
+        if active_provider == "brevo":
+            try:
+                payload = {
+                    "sender": {"name": "ReportFlow", "email": self.settings.BREVO_FROM_EMAIL.strip()},
+                    "to": [{"email": recipient}],
+                    "subject": subject,
+                    "textContent": body,
+                    "attachment": [{"name": filename, "content": attachment_b64}],
+                }
+                headers = {
+                    "api-key": self.settings.BREVO_API_KEY.strip(),
+                    "Content-Type": "application/json",
+                }
+                with httpx.Client(timeout=20.0) as client:
+                    resp = client.post("https://api.brevo.com/v3/smtp/email", headers=headers, json=payload)
+                    if resp.status_code in (200, 201, 202):
+                        data = resp.json()
+                        status_val = "Sent"
+                        provider_msg_id = data.get("messageId")
+                    else:
+                        status_val = "Failed"
+                        err_msg = f"Brevo HTTP {resp.status_code}: {resp.text[:250]}"
+            except Exception as exc:
+                status_val = "Failed"
+                err_msg = f"Brevo error: {str(exc)[:250]}"
+        elif active_provider == "smtp":
             try:
                 msg = EmailMessage()
                 sender = self.settings.SMTP_FROM_EMAIL.strip() or self.settings.SMTP_USER.strip()

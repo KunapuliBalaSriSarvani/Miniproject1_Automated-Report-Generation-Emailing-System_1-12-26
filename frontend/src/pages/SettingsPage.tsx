@@ -183,16 +183,18 @@ export function SettingsPage() {
             <div className="p-3 rounded-lg border border-slate-200 flex items-center justify-between">
               <div>
                 <div className="font-semibold text-navy">
-                  Email Distribution ({integrations?.email_provider === 'smtp' ? 'Gmail / SMTP' : integrations?.email_provider === 'resend' ? 'Resend' : 'Sandbox'})
+                  Email Distribution ({integrations?.email_provider === 'brevo' ? 'Brevo API' : integrations?.email_provider === 'smtp' ? 'Gmail / SMTP' : integrations?.email_provider === 'resend' ? 'Resend' : 'Sandbox'})
                 </div>
                 <div className="text-xs text-slate-500">{integrations?.sender_email}</div>
               </div>
-              <Badge tone={integrations?.email_provider === 'smtp' || integrations?.email_provider === 'resend' ? 'emerald' : 'amber'}>
-                {integrations?.email_provider === 'smtp'
-                  ? 'SMTP Live'
-                  : integrations?.email_provider === 'resend'
-                    ? 'Resend Live'
-                    : 'Sandbox Mode'}
+              <Badge tone={['brevo', 'smtp', 'resend'].includes(integrations?.email_provider) ? 'emerald' : 'amber'}>
+                {integrations?.email_provider === 'brevo'
+                  ? 'Brevo Live'
+                  : integrations?.email_provider === 'smtp'
+                    ? 'SMTP Live'
+                    : integrations?.email_provider === 'resend'
+                      ? 'Resend Live'
+                      : 'Sandbox Mode'}
               </Badge>
             </div>
             <div className="flex items-center gap-2 text-xs text-slate-500 pt-1">
