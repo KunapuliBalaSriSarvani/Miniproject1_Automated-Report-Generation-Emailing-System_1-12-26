@@ -1,0 +1,125 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background-color: #FAF9F6;
+    color: #0F172A;
+  }
+
+  :where(a, button, input, select, textarea):focus-visible {
+    outline: 2px solid #1D4ED8;
+    outline-offset: 2px;
+  }
+}
+
+/* Prevent underlying page scroll when native modal dialog is open */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+@keyframes rf-cube-spin {
+  0% {
+    transform: rotateX(-22deg) rotateY(0deg) rotateZ(4deg);
+  }
+  50% {
+    transform: rotateX(-14deg) rotateY(180deg) rotateZ(-4deg);
+  }
+  100% {
+    transform: rotateX(-22deg) rotateY(360deg) rotateZ(4deg);
+  }
+}
+
+@keyframes rf-orbit-spin {
+  0% {
+    transform: rotateX(72deg) rotateZ(0deg);
+  }
+  100% {
+    transform: rotateX(72deg) rotateZ(360deg);
+  }
+}
+
+@keyframes rf-fade-slide {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.rf-scene-3d {
+  perspective: 1200px;
+}
+
+.rf-cube {
+  position: relative;
+  width: 240px;
+  height: 240px;
+  transform-style: preserve-3d;
+  animation: rf-cube-spin 22s linear infinite;
+}
+
+.rf-cube-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 22px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: linear-gradient(145deg, rgba(30, 41, 59, 0.72), rgba(10, 15, 28, 0.92));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 20px 50px rgba(2, 6, 23, 0.55);
+  backface-visibility: visible;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rf-face-front  { transform: rotateY(0deg) translateZ(120px); }
+.rf-face-back   { transform: rotateY(180deg) translateZ(120px); }
+.rf-face-right  { transform: rotateY(90deg) translateZ(120px); }
+.rf-face-left   { transform: rotateY(-90deg) translateZ(120px); }
+.rf-face-top    { transform: rotateX(90deg) translateZ(120px); }
+.rf-face-bottom { transform: rotateX(-90deg) translateZ(120px); }
+
+.rf-orbit-ring {
+  position: absolute;
+  width: 390px;
+  height: 390px;
+  border-radius: 9999px;
+  border: 1px dashed rgba(96, 165, 250, 0.22);
+  animation: rf-orbit-spin 30s linear infinite;
+  pointer-events: none;
+}
+
+.rf-fade-slide {
+  animation: rf-fade-slide 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rf-cube,
+  .rf-orbit-ring,
+  .rf-fade-slide {
+    animation: none !important;
+  }
+}

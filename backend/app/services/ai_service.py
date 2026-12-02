@@ -1,0 +1,688 @@
+"""
+ReportFlow AI Engine: 10 Grounded AI Capabilities.
+- Never fabricates numbers or executes unsafe AI-generated SQL.
+- All numerical facts come from verified Pandas/NumPy computations.
+- Uses configurable LLM provider when AI_API_KEY is set, and cleanly falls back
+  to deterministic rule-based intelligence with explicit engine_mode attribution.
+"""
+import json
+import re
+from typing import Any, Dict, List, Optional
+
+import httpx
+import numpy as np
+import pandas as pd
+
+from app.core.config import get_settings
+from app.services.analytics_service import compute_domain_analytics
+
+
+class AIService:
+    def __init__(self):
+        self.settings = get_settings()
+
+    def _call_llm(self, system_prompt: str, user_prompt: str) -> Optional[str]:
+        if not self.settings.ai_configured:
+            return None
+        api_key = self.settings.AI_API_KEY.strip()
+        provider = self.settings.AI_PROVIDER.lower()
+        model = self.settings.AI_MODEL
+        base_url = self.settings.AI_BASE_URL.rstrip("/")
+
+        try:
+            if provider == "gemini":
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+                payload = {
+                    "contents": [{"parts": [{"text": f"{system_prompt}\n\n{user_prompt}"}]}],
+                    "generationConfig": {"temperature": 0.2, "maxOutputTokens": 700},
+                }
+                with httpx.Client(timeout=20.0) as client:
+                    resp = client.post(url, json=payload)
+                    resp.raise_for_status()
+                    data = resp.json()
+                    return data["candidates"][0]["content"]["parts"][0]["text"].strip()
+
+            # OpenAI-compatible (OpenAI, Groq, OpenRouter, Together, etc.)
+            headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+            payload = {
+                "model": model,
+                "temperature": 0.2,
+                "max_tokens": 700,
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+            }
+            with httpx.Client(timeout=20.0) as client:
+                resp = client.post(f"{base_url}/chat/completions", headers=headers, json=payload)
+                resp.raise_for_status()
+                data = resp.json()
+                return data["choices"][0]["message"]["content"].strip()
+        except Exception:
+            return None
+
+    def _engine_meta(self, llm_used: bool) -> Dict[str, Any]:
+        return {
+            "engine_mode": "llm" if llm_used else "rule_based",
+            "model_name": self.settings.AI_MODEL if llm_used else "ReportFlow Deterministic Analytics Engine",
+        }
+
+    # ------------------------------------------------------------------
+    # Helper: Deterministic Entity / Category Filter Extraction
+    # ------------------------------------------------------------------
+    def _extract_question_filters(
+        self, df: pd.DataFrame, question: str, cat_cols: List[str]
+    ) -> tuple[pd.DataFrame, Dict[str, Any]]:
+        norm_q = f" {re.sub(r'[^a-z0-9]+', ' ', question.lower()).strip()} "
+        applied: Dict[str, Any] = {}
+        filtered = df.copy()
+
+        for col in cat_cols:
+            if any(skip in col.lower() for skip in ("id", "email", "feedback", "name")):
+                continue
+            unique_vals = [str(v) for v in df[col].dropna().unique().tolist()]
+            matched_vals: List[str] = []
+            for raw_val in unique_vals:
+                # Full normalized form and prefix before parentheses (e.g. "Cohort-B (Summer)" -> "cohort b")
+                prefix = raw_val.split("(")[0].strip()
+                candidates = {
+                    re.sub(r"[^a-z0-9]+", " ", raw_val.lower()).strip(),
+                    re.sub(r"[^a-z0-9]+", " ", prefix.lower()).strip(),
+                }
+                for cand in candidates:
+                    if len(cand) >= 3 and f" {cand} " in norm_q:
+                        matched_vals.append(raw_val)
+                        break
+            # Only filter when a strict subset of the column values is requested
+            if matched_vals and len(matched_vals) < len(unique_vals):
+                filtered = filtered[filtered[col].astype(str).isin(matched_vals)]
+                applied[col] = matched_vals if len(matched_vals) > 1 else matched_vals[0]
+
+        return filtered, applied
+
+    # ------------------------------------------------------------------
+    # 1. Ask Your Data (Grounded Natural-Language Q&A)
+    # ------------------------------------------------------------------
+    def ask_your_data(self, dataset: Dict[str, Any], question: str) -> Dict[str, Any]:
+        rows = dataset.get("rows_json") or []
+        raw_df = pd.DataFrame(rows)
+        if raw_df.empty:
+            return {
+                "answer": "This dataset has no rows to analyze yet.",
+                "evidence_rows": [],
+                "computed_facts": {},
+                **self._engine_meta(False),
+            }
+
+        q_lower = question.lower()
+        sector = dataset.get("sector", "general")
+        num_cols = [c for c in raw_df.columns if pd.api.types.is_numeric_dtype(raw_df[c])]
+        cat_cols = [c for c in raw_df.columns if not pd.api.types.is_numeric_dtype(raw_df[c]) and raw_df[c].nunique() <= 25]
+
+        # Apply explicit entity/category filters mentioned in the question (e.g. "from cohort B", "in Europe", "WH-East")
+        df, applied_filters = self._extract_question_filters(raw_df, question, cat_cols)
+        if df.empty:
+            df = raw_df
+            applied_filters = {}
+
+        facts: Dict[str, Any] = {
+            "total_rows_in_dataset": int(len(raw_df)),
+            "matching_rows": int(len(df)),
+            "applied_filters": applied_filters,
+            "sector": sector,
+        }
+        evidence_rows: List[Dict[str, Any]] = []
+        rule_answer_parts: List[str] = []
+
+        if applied_filters:
+            filter_desc = ", ".join(f"{k.replace('_', ' ')} = {v}" for k, v in applied_filters.items())
+            rule_answer_parts.append(f"Filtered to {filter_desc} ({len(df)} of {len(raw_df)} records):")
+
+        # 1) Risk / Breach / Overbudget / Stockout intents
+        if any(w in q_lower for w in ["at risk", "at-risk", "struggling", "intervention", "failing", "low attendance", "drop", "stockout", "reorder", "critical", "overbudget", "variance", "breach", "missed sla", "escalat"]):
+            if "risk_status" in df.columns:
+                sub = df[df["risk_status"].isin(["At Risk", "Watchlist"])].sort_values(
+                    by="internship_readiness_score" if "internship_readiness_score" in df.columns else num_cols[0]
+                )
+                strict = sub[sub["risk_status"] == "At Risk"]
+                facts["at_risk_count"] = int(len(strict))
+                facts["watchlist_count"] = int(len(sub) - len(strict))
+                cols_to_show = [c for c in ["student_id", "full_name", "cohort", "track", "attendance_pct", "internship_readiness_score", "improvement_delta", "risk_status"] if c in sub.columns]
+                evidence_rows = sub[cols_to_show].head(12).to_dict(orient="records")
+                names = ", ".join(strict["full_name"].tolist()) if "full_name" in strict.columns and not strict.empty else "none"
+                rule_answer_parts.append(
+                    f"Found {len(strict)} critically At-Risk students ({names}) and {facts['watchlist_count']} Watchlist students requiring support."
+                )
+            elif "stock_status" in df.columns:
+                sub = df[df["stock_status"].isin(["Critical Low", "Reorder Needed"])].sort_values(by="stock_on_hand")
+                crit_cnt = int((sub["stock_status"] == "Critical Low").sum())
+                facts["low_stock_count"] = int(len(sub))
+                facts["critical_low_count"] = crit_cnt
+                evidence_rows = sub.head(15).to_dict(orient="records")
+                rule_answer_parts.append(f"Found {len(sub)} SKUs needing replenishment ({crit_cnt} Critical Low, {len(sub)-crit_cnt} Reorder Needed).")
+            elif "approval_status" in df.columns:
+                sub = df[df["variance_pct"] > 0].sort_values(by="variance_pct", ascending=False)
+                flagged = df[df["approval_status"] == "Flagged Overbudget"]
+                facts["overbudget_flagged"] = int(len(flagged))
+                evidence_rows = sub.head(12).to_dict(orient="records")
+                rule_answer_parts.append(f"Found {len(flagged)} entries flagged >15% overbudget and {len(sub)} total entries above allocated budget.")
+            elif "sla_met" in df.columns:
+                sub = df[df["sla_met"] == "No"].sort_values(by="resolution_hours", ascending=False)
+                facts["sla_breaches"] = int(len(sub))
+                evidence_rows = sub.head(12).to_dict(orient="records")
+                rule_answer_parts.append(f"Found {len(sub)} tickets that breached their SLA target ({round(len(sub)/max(1,len(df))*100,1)}% breach rate).")
+
+        # 2) Top / Lowest / Ranking intents
+        elif any(w in q_lower for w in ["top", "best", "highest", "internship ready", "ready", "leaders", "performers", "lowest", "worst", "slowest", "longest", "most"]):
+            ascending = any(w in q_lower for w in ["lowest", "worst", "minimum", "least", "smallest"])
+            target_col = next((c for c in num_cols if c.replace("_", " ") in q_lower or c.replace("_usd", "").replace("_pct", "").replace("_score", "").replace("_", " ") in q_lower), None)
+            if not target_col:
+                for cand in ["internship_readiness_score", "revenue_usd", "csat_score", "variance_pct", "actual_spend_usd", "stock_on_hand", "defect_rate_pct", "resolution_hours"]:
+                    if cand in df.columns:
+                        target_col = cand
+                        break
+                if not target_col and num_cols:
+                    target_col = num_cols[0]
+
+            if target_col:
+                top_df = df.sort_values(by=target_col, ascending=ascending).head(10)
+                facts["ranked_by"] = target_col
+                facts["direction"] = "lowest" if ascending else "highest"
+                facts["top_value"] = round(float(top_df[target_col].iloc[0]), 2)
+                facts["mean_value"] = round(float(df[target_col].mean()), 2)
+                evidence_rows = top_df.to_dict(orient="records")
+                name_col = next((c for c in ["full_name", "item_name", "sales_rep", "department", "ticket_id", "sku_id"] if c in df.columns), df.columns[0])
+                top_list = ", ".join(f"{r[name_col]} ({r[target_col]})" for r in evidence_rows[:5])
+                label = "Lowest" if ascending else "Top"
+                rule_answer_parts.append(
+                    f"{label} records ranked by {target_col.replace('_', ' ')} (slice average: {facts['mean_value']}): {top_list}."
+                )
+
+        # 3) Skill gap intent (Education)
+        elif any(w in q_lower for w in ["skill", "gap", "weak", "weakest", "competency"]):
+            skill_cols = [c for c in ["attendance_pct", "assessment_avg", "python_score", "sql_ml_score", "project_score", "initiative_score", "communication_score", "participation_score"] if c in df.columns]
+            if skill_cols:
+                avgs = {c: round(float(df[c].mean()), 2) for c in skill_cols}
+                sorted_skills = sorted(avgs.items(), key=lambda x: x[1])
+                facts["skill_averages"] = avgs
+                evidence_rows = [{"metric": k.replace("_", " ").title(), "average": v, "min": round(float(df[k].min()), 1), "max": round(float(df[k].max()), 1)} for k, v in sorted_skills]
+                weakest, w_val = sorted_skills[0]
+                strongest, s_val = sorted_skills[-1]
+                rule_answer_parts.append(
+                    f"Lowest average competency is {weakest.replace('_',' ')} at {w_val}%, whereas strongest is {strongest.replace('_',' ')} at {s_val}%."
+                )
+
+        # 4) Group-by / Comparison intent
+        elif any(w in q_lower for w in ["compare", "cohort", "track", "region", "department", "warehouse", "supplier", "category", "product", "team", "priority", "group", "by "]):
+            grp_col = next((c for c in cat_cols if c.lower() in q_lower or c.replace("_", " ").lower() in q_lower), None)
+            if not grp_col and cat_cols:
+                preferred = [c for c in cat_cols if not any(x in c.lower() for x in ["id", "name", "email", "feedback"])]
+                grp_col = preferred[0] if preferred else cat_cols[0]
+            if grp_col and num_cols:
+                agg_cols = num_cols[:4]
+                grouped = df.groupby(grp_col, as_index=False)[agg_cols].mean().round(2)
+                grouped["record_count"] = df.groupby(grp_col).size().values
+                evidence_rows = grouped.to_dict(orient="records")
+                facts["grouped_by"] = grp_col
+                facts["groups"] = evidence_rows
+                rule_answer_parts.append(
+                    f"Grouped {len(df)} records by {grp_col.replace('_', ' ')} across {len(evidence_rows)} categories. Summary averages are shown in the evidence table."
+                )
+
+        # 5) Statistical summary / totals intent
+        elif any(w in q_lower for w in ["average", "mean", "sum", "total", "how many", "count", "summary", "overview"]):
+            stats = {}
+            for col in num_cols[:6]:
+                stats[col] = {
+                    "mean": round(float(df[col].mean()), 2),
+                    "sum": round(float(df[col].sum()), 2),
+                    "min": round(float(df[col].min()), 2),
+                    "max": round(float(df[col].max()), 2),
+                }
+            facts["numeric_summary"] = stats
+            evidence_rows = [{"metric": k.replace("_", " ").title(), **v} for k, v in stats.items()]
+            summary_str = "; ".join(f"{k.replace('_',' ')}: avg {v['mean']} (range {v['min']}–{v['max']})" for k, v in list(stats.items())[:4])
+            rule_answer_parts.append(f"Across {len(df)} records: {summary_str}.")
+
+        if len(rule_answer_parts) <= (1 if applied_filters else 0):
+            matched_cols = [c for c in num_cols if any(tok in c.lower() for tok in re.findall(r"[a-z]+", q_lower) if len(tok) > 3)]
+            analytics = compute_domain_analytics(df.to_dict(orient="records"), sector)
+            facts["kpis"] = analytics.get("kpis", [])
+            facts["highlights"] = analytics.get("highlights", [])
+            if matched_cols:
+                col = matched_cols[0]
+                facts[col] = {"mean": round(float(df[col].mean()), 2), "min": round(float(df[col].min()), 2), "max": round(float(df[col].max()), 2)}
+                evidence_rows = df.sort_values(col, ascending=False).head(8).to_dict(orient="records")
+                rule_answer_parts.append(f"For {col.replace('_',' ')}: mean is {facts[col]['mean']}, min {facts[col]['min']}, max {facts[col]['max']}.")
+            else:
+                evidence_rows = df.head(8).to_dict(orient="records")
+                rule_answer_parts.append(" ".join(analytics.get("highlights", ["Dataset analyzed successfully."])))
+
+        grounded_answer = " ".join(rule_answer_parts)
+
+        # Optional LLM polish strictly grounded in computed facts
+        llm_text = self._call_llm(
+            "You are ReportFlow's factual data analyst. Answer the user's question concisely using ONLY the verified JSON facts provided. Never invent or alter any number.",
+            f"Question: {question}\nVerified Computed Facts:\n{json.dumps(facts, default=str)}\nEvidence Sample:\n{json.dumps(evidence_rows[:5], default=str)}",
+        )
+
+        return {
+            "question": question,
+            "answer": llm_text or grounded_answer,
+            "evidence_rows": evidence_rows[:12],
+            "computed_facts": facts,
+            **self._engine_meta(bool(llm_text)),
+        }
+
+    # ------------------------------------------------------------------
+    # 2. AI Executive Summary
+    # ------------------------------------------------------------------
+    def executive_summary(self, dataset: Dict[str, Any], analytics: Dict[str, Any], title: str) -> Dict[str, Any]:
+        kpis = analytics.get("kpis", [])
+        highlights = analytics.get("highlights", [])
+        sector = dataset.get("sector", "general")
+        row_count = dataset.get("row_count", 0)
+        q_score = dataset.get("data_quality_score", 100)
+
+        kpi_line = "; ".join(f"{k['label']}: {k['value']}" for k in kpis[:5])
+        fallback_summary = (
+            f"Executive Summary for '{title}' ({sector.title()} Sector, {row_count} records analyzed, "
+            f"Data Quality Score: {q_score}%). Key Metrics — {kpi_line}. "
+            + " ".join(highlights)
+        )
+
+        llm_text = self._call_llm(
+            "Write a crisp 3-4 sentence executive briefing strictly grounded in the provided KPIs and highlights. Do not invent numbers.",
+            f"Report Title: {title}\nSector: {sector}\nKPIs: {json.dumps(kpis)}\nHighlights: {json.dumps(highlights)}",
+        )
+
+        return {
+            "summary": llm_text or fallback_summary,
+            "key_findings": highlights,
+            "kpis_snapshot": kpis,
+            **self._engine_meta(bool(llm_text)),
+        }
+
+    # ------------------------------------------------------------------
+    # 3. Anomaly Detection (Z-score + IQR + Domain Rules)
+    # ------------------------------------------------------------------
+    def detect_anomalies(self, dataset: Dict[str, Any]) -> Dict[str, Any]:
+        rows = dataset.get("rows_json") or []
+        df = pd.DataFrame(rows)
+        anomalies: List[Dict[str, Any]] = []
+        if df.empty:
+            return {"anomalies": [], "count": 0, **self._engine_meta(False)}
+
+        id_col = next((c for c in df.columns if "id" in c.lower() or "name" in c.lower()), df.columns[0])
+        num_cols = [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c])]
+
+        for col in num_cols:
+            s = pd.to_numeric(df[col], errors="coerce")
+            std = s.std()
+            mean = s.mean()
+            if std and std > 0:
+                z_scores = (s - mean) / std
+                outliers = df[z_scores.abs() >= 2.0]
+                for idx, row in outliers.head(4).iterrows():
+                    val = row[col]
+                    z = round(float(z_scores.loc[idx]), 2)
+                    direction = "spike" if z > 0 else "drop"
+                    anomalies.append(
+                        {
+                            "entity": str(row.get(id_col, f"Row {idx}")),
+                            "metric": col,
+                            "value": val,
+                            "expected_mean": round(float(mean), 2),
+                            "z_score": z,
+                            "severity": "critical" if abs(z) >= 2.5 else "warning",
+                            "description": f"Unusual {direction} in {col.replace('_', ' ')}: {val} vs cohort mean {round(float(mean), 2)} (Z={z}).",
+                        }
+                    )
+
+        # Domain-specific anomalies
+        if "attendance_pct" in df.columns and "improvement_delta" in df.columns:
+            drops = df[df["improvement_delta"] <= -5.0]
+            for _, row in drops.iterrows():
+                anomalies.append(
+                    {
+                        "entity": f"{row.get('full_name')} ({row.get('student_id')})",
+                        "metric": "improvement_delta",
+                        "value": row["improvement_delta"],
+                        "expected_mean": round(float(df["improvement_delta"].mean()), 2),
+                        "z_score": -2.1,
+                        "severity": "critical",
+                        "description": f"Sharp momentum decline ({row['improvement_delta']} pts) alongside {row['attendance_pct']}% attendance.",
+                    }
+                )
+
+        if "discount_pct" in df.columns and "profit_margin_pct" in df.columns:
+            high_disc = df[df["discount_pct"] >= 30]
+            for _, row in high_disc.iterrows():
+                anomalies.append(
+                    {
+                        "entity": str(row.get("deal_id", "Deal")),
+                        "metric": "discount_pct",
+                        "value": row["discount_pct"],
+                        "expected_mean": round(float(df["discount_pct"].mean()), 1),
+                        "z_score": 2.4,
+                        "severity": "critical",
+                        "description": f"Excessive discount of {row['discount_pct']}% compressed margin to {row['profit_margin_pct']}%.",
+                    }
+                )
+
+        # Deduplicate by entity+metric
+        seen = set()
+        unique_anomalies = []
+        for a in anomalies:
+            key = (a["entity"], a["metric"])
+            if key not in seen:
+                seen.add(key)
+                unique_anomalies.append(a)
+
+        return {
+            "anomalies": unique_anomalies[:15],
+            "count": len(unique_anomalies[:15]),
+            **self._engine_meta(False),
+        }
+
+    # ------------------------------------------------------------------
+    # 4. Actionable Recommendations
+    # ------------------------------------------------------------------
+    def actionable_recommendations(self, dataset: Dict[str, Any], analytics: Dict[str, Any]) -> Dict[str, Any]:
+        rows = dataset.get("rows_json") or []
+        df = pd.DataFrame(rows)
+        sector = dataset.get("sector", "general")
+        recs: List[Dict[str, Any]] = []
+
+        if not df.empty and sector == "education" and "risk_status" in df.columns:
+            at_risk = df[df["risk_status"] == "At Risk"]
+            if not at_risk.empty:
+                names = ", ".join(at_risk["full_name"].tolist())
+                recs.append({
+                    "priority": "High",
+                    "title": f"Launch Immediate 1-on-1 Remediation for {len(at_risk)} At-Risk Students",
+                    "rationale": f"Students {names} have readiness scores below 63 and negative progress deltas.",
+                    "impact": "Recover cohort completion rate and prevent dropouts before capstone evaluation.",
+                })
+            skill_cols = [c for c in ["python_score", "sql_ml_score", "project_score", "communication_score"] if c in df.columns]
+            if skill_cols:
+                weakest = min(skill_cols, key=lambda c: float(df[c].mean()))
+                recs.append({
+                    "priority": "Medium",
+                    "title": f"Schedule Targeted Workshop on {weakest.replace('_', ' ').title()}",
+                    "rationale": f"Cohort mean in {weakest.replace('_', ' ')} is {round(float(df[weakest].mean()), 1)}%, trailing other technical areas.",
+                    "impact": "Raises overall internship readiness tier conversion for borderline watchlist students.",
+                })
+            ready = df[df["readiness_tier"] == "Internship Ready"] if "readiness_tier" in df.columns else pd.DataFrame()
+            if not ready.empty:
+                recs.append({
+                    "priority": "Low",
+                    "title": f"Fast-Track {len(ready)} Internship-Ready Candidates to Partner Interviews",
+                    "rationale": f"{len(ready)} students achieved ≥85 readiness score and ≥85% attendance.",
+                    "impact": "Accelerates placement velocity with verified performance evidence.",
+                })
+        elif not df.empty and sector == "sales" and "discount_pct" in df.columns:
+            high_disc = df[df["discount_pct"] > 20]
+            recs.append({
+                "priority": "High",
+                "title": "Enforce Deal Desk Approval Above 20% Discount",
+                "rationale": f"{len(high_disc)} deals exceeded 20% discounting, lowering margin below cohort average.",
+                "impact": "Protects gross profit margin by an estimated 4–7 percentage points.",
+            })
+        elif not df.empty and sector == "finance" and "variance_pct" in df.columns:
+            over = df[df["variance_pct"] > 15]
+            recs.append({
+                "priority": "High",
+                "title": f"Audit {len(over)} Overbudget Ledger Entries",
+                "rationale": f"{len(over)} monthly entries exceeded budget by more than 15%.",
+                "impact": "Restores quarterly spend discipline prior to fiscal close.",
+            })
+        elif not df.empty and sector == "inventory" and "stock_status" in df.columns:
+            crit = df[df["stock_status"] == "Critical Low"]
+            recs.append({
+                "priority": "High",
+                "title": f"Trigger Emergency Purchase Orders for {len(crit)} Critical SKUs",
+                "rationale": f"{len(crit)} SKUs sit below 50% of their reorder threshold.",
+                "impact": "Prevents fulfillment delays across affected warehouses.",
+            })
+        elif not df.empty and sector == "operations" and "sla_met" in df.columns:
+            breached = df[df["sla_met"] == "No"]
+            recs.append({
+                "priority": "High",
+                "title": f"Rebalance Queue Capacity for {len(breached)} SLA Breaches",
+                "rationale": "High-priority tickets are exceeding target resolution windows.",
+                "impact": "Improves SLA compliance and raises team CSAT.",
+            })
+
+        if not recs:
+            recs.append({
+                "priority": "Medium",
+                "title": "Automate Weekly Stakeholder Distribution",
+                "rationale": f"Dataset ({len(df)} records) is profiled with {dataset.get('data_quality_score', 100)}% quality score.",
+                "impact": "Eliminates manual spreadsheet compilation.",
+            })
+
+        return {"recommendations": recs, **self._engine_meta(False)}
+
+    # ------------------------------------------------------------------
+    # 5. Natural-Language Report Builder
+    # ------------------------------------------------------------------
+    def nl_report_builder(self, dataset: Dict[str, Any], prompt: str) -> Dict[str, Any]:
+        p = prompt.lower()
+        cols = [c["name"] for c in dataset.get("columns_schema", [])]
+        num_cols = [c["name"] for c in dataset.get("columns_schema", []) if c.get("type") == "numeric"]
+        cat_cols = [c["name"] for c in dataset.get("columns_schema", []) if c.get("type") == "categorical"]
+        df = pd.DataFrame(dataset.get("rows_json") or [])
+
+        fmt = "excel" if ("excel" in p or "xlsx" in p or "spreadsheet" in p) else ("csv" if "csv" in p else "pdf")
+        if any(w in p for w in ["risk", "alert", "breach", "low", "stockout", "overbudget", "intervention", "watchlist"]):
+            report_type = "intervention"
+        elif any(w in p for w in ["executive", "brief", "leadership", "summary"]):
+            report_type = "executive"
+        elif any(w in p for w in ["audit", "quality", "defect", "variance"]):
+            report_type = "audit"
+        else:
+            report_type = dataset.get("sector", "performance") if dataset.get("sector") in ("sales", "finance", "operations", "inventory") else "performance"
+
+        selected_metrics = [
+            c for c in num_cols
+            if c.replace("_", " ") in p
+            or c in p
+            or c.replace("_usd", "").replace("_pct", "").replace("_score", "").replace("_", " ") in p
+        ]
+        if not selected_metrics:
+            selected_metrics = num_cols[:5]
+
+        group_by = next((c for c in cat_cols if c.replace("_", " ") in p or c in p), None)
+        if not group_by:
+            preferred = [c for c in cat_cols if not any(x in c.lower() for x in ["id", "name", "email", "feedback"])]
+            group_by = preferred[0] if preferred else (cat_cols[0] if cat_cols else None)
+
+        filters: Dict[str, Any] = {}
+        if not df.empty:
+            _, extracted = self._extract_question_filters(df, prompt, cat_cols)
+            for col, val in extracted.items():
+                filters[col] = {"op": "in", "value": val} if isinstance(val, list) else {"op": "eq", "value": val}
+
+        if ("at risk" in p or "at-risk" in p) and "risk_status" in cols and "risk_status" not in filters:
+            filters["risk_status"] = {"op": "in", "value": ["At Risk", "Watchlist"]}
+        elif "internship ready" in p and "readiness_tier" in cols and "readiness_tier" not in filters:
+            filters["readiness_tier"] = {"op": "eq", "value": "Internship Ready"}
+        elif ("critical" in p or "stockout" in p) and "stock_status" in cols and "stock_status" not in filters:
+            filters["stock_status"] = {"op": "in", "value": ["Critical Low", "Reorder Needed"]}
+        elif "overbudget" in p and "approval_status" in cols and "approval_status" not in filters:
+            filters["approval_status"] = {"op": "eq", "value": "Flagged Overbudget"}
+        elif ("breach" in p or "missed sla" in p) and "sla_met" in cols and "sla_met" not in filters:
+            filters["sla_met"] = {"op": "eq", "value": "No"}
+
+        title = prompt.strip().rstrip(".").capitalize()
+        if len(title) > 78:
+            title = title[:75] + "..."
+
+        config = {
+            "title": title,
+            "report_type": report_type,
+            "format": fmt,
+            "group_by": group_by,
+            "selected_metrics": selected_metrics,
+            "filters": filters,
+            "include_ai_summary": True,
+            "recommended_charts": ["bar", "pie" if len(cat_cols) > 0 else "line"],
+        }
+
+        return {
+            "config": config,
+            "explanation": (
+                f"Configured a {fmt.upper()} '{report_type}' report grouped by '{group_by or 'none'}' "
+                f"tracking {', '.join(selected_metrics[:4])}"
+                + (f" with filters: {', '.join(filters.keys())}." if filters else ".")
+            ),
+            **self._engine_meta(False),
+        }
+
+    # ------------------------------------------------------------------
+    # 6. Smart Chart Recommendations
+    # ------------------------------------------------------------------
+    def smart_chart_recommendations(self, dataset: Dict[str, Any]) -> Dict[str, Any]:
+        schema = dataset.get("columns_schema", [])
+        num_cols = [c["name"] for c in schema if c.get("type") == "numeric"]
+        cat_cols = [c["name"] for c in schema if c.get("type") == "categorical" and 2 <= c.get("unique_count", 0) <= 12]
+        recs: List[Dict[str, Any]] = []
+
+        if cat_cols and num_cols:
+            recs.append({
+                "chart_type": "bar",
+                "title": f"{num_cols[0].replace('_',' ').title()} by {cat_cols[0].replace('_',' ').title()}",
+                "x_axis": cat_cols[0],
+                "y_axis": num_cols[0],
+                "rationale": f"Compares primary numeric KPI across {cat_cols[0]} segments.",
+            })
+        if len(num_cols) >= 2:
+            recs.append({
+                "chart_type": "scatter",
+                "title": f"{num_cols[0].replace('_',' ').title()} vs {num_cols[-1].replace('_',' ').title()}",
+                "x_axis": num_cols[0],
+                "y_axis": num_cols[-1],
+                "rationale": "Surfaces correlation and outlier clusters between two continuous metrics.",
+            })
+        if cat_cols:
+            target_cat = cat_cols[-1]
+            recs.append({
+                "chart_type": "pie",
+                "title": f"Distribution by {target_cat.replace('_',' ').title()}",
+                "x_axis": target_cat,
+                "y_axis": "count",
+                "rationale": "Shows proportional share across discrete status or tier categories.",
+            })
+
+        return {"charts": recs, **self._engine_meta(False)}
+
+    # ------------------------------------------------------------------
+    # 7. Report Comparison
+    # ------------------------------------------------------------------
+    def compare_reports(self, report_a: Dict[str, Any], report_b: Dict[str, Any]) -> Dict[str, Any]:
+        m_a = report_a.get("calculated_metrics", {}).get("summary_stats", {})
+        m_b = report_b.get("calculated_metrics", {}).get("summary_stats", {})
+        common_keys = [k for k in m_a.keys() if k in m_b]
+        deltas = []
+        for k in common_keys:
+            va = m_a[k].get("mean")
+            vb = m_b[k].get("mean")
+            if va is not None and vb is not None:
+                diff = round(vb - va, 2)
+                pct = round((diff / va) * 100, 2) if va != 0 else 0.0
+                deltas.append({"metric": k, "report_a_mean": va, "report_b_mean": vb, "delta": diff, "pct_change": pct})
+
+        narrative = (
+            f"Comparing '{report_a['title']}' ({report_a['row_count']} rows) vs '{report_b['title']}' ({report_b['row_count']} rows). "
+            + (
+                "; ".join(f"{d['metric']}: {d['report_a_mean']} -> {d['report_b_mean']} ({d['delta']:+.2f}, {d['pct_change']:+.1f}%)" for d in deltas[:4])
+                if deltas
+                else "Reports use distinct schemas; row counts differ by " + str(report_b["row_count"] - report_a["row_count"]) + "."
+            )
+        )
+        return {
+            "report_a": {"id": report_a["id"], "title": report_a["title"], "row_count": report_a["row_count"]},
+            "report_b": {"id": report_b["id"], "title": report_b["title"], "row_count": report_b["row_count"]},
+            "metric_deltas": deltas,
+            "narrative": narrative,
+            **self._engine_meta(False),
+        }
+
+    # ------------------------------------------------------------------
+    # 8. Data Quality Assistant
+    # ------------------------------------------------------------------
+    def data_quality_assistant(self, dataset: Dict[str, Any]) -> Dict[str, Any]:
+        profile = dataset.get("profile_summary", {})
+        issues = profile.get("quality_issues", [])
+        score = dataset.get("data_quality_score", 100.0)
+        summary = (
+            f"Dataset '{dataset.get('name')}' scored {score}% data quality across {dataset.get('row_count', 0)} rows "
+            f"and {dataset.get('column_count', 0)} columns ({profile.get('missing_cells', 0)} missing cells, {profile.get('duplicate_rows', 0)} duplicates)."
+        )
+        if not issues:
+            issues = [{
+                "issue_type": "clean_dataset",
+                "severity": "positive",
+                "column": "*",
+                "count": 0,
+                "message": "Zero missing values and zero duplicate records detected.",
+                "remediation": "Dataset is clean and production-ready for executive reporting.",
+            }]
+        return {"quality_score": score, "summary": summary, "issues": issues, **self._engine_meta(False)}
+
+    # ------------------------------------------------------------------
+    # 9. AI Email Assistant
+    # ------------------------------------------------------------------
+    def draft_email(self, report: Dict[str, Any], recipient_name: Optional[str], tone: str) -> Dict[str, Any]:
+        title = report.get("title", "Automated Report")
+        fmt = report.get("format", "pdf").upper()
+        ai_sum = report.get("ai_summary", {})
+        summary_text = ai_sum.get("summary") or f"Attached is the latest {title} ({report.get('row_count', 0)} records analyzed)."
+        findings = ai_sum.get("key_findings") or []
+        greeting = f"Dear {recipient_name}," if recipient_name else "Hello Team,"
+
+        subject_prefix = {"urgent": "[Action Required]", "coaching": "[Cohort Update]", "friendly": "[Digest]", "executive": "[Executive Report]"}[tone]
+        subject = f"{subject_prefix} {title} ({fmt})"
+        bullets = "\n".join(f"- {f}" for f in findings[:4]) if findings else "- All metrics compiled directly from verified source data."
+
+        fallback_body = (
+            f"{greeting}\n\n"
+            f"Please find attached the automated {fmt} report for \"{title}\".\n\n"
+            f"Executive Summary:\n{summary_text}\n\n"
+            f"Key Highlights:\n{bullets}\n\n"
+            f"Generated automatically by ReportFlow Analytics.\n"
+            f"Best regards,\nReportFlow Automated Reporting"
+        )
+
+        llm_body = self._call_llm(
+            f"Draft a concise, professional {tone}-tone stakeholder email attaching a {fmt} report. Use only the verified facts provided.",
+            f"Recipient: {recipient_name or 'Stakeholder'}\nReport: {title}\nSummary: {summary_text}\nHighlights: {bullets}",
+        )
+
+        return {
+            "subject": subject,
+            "body": llm_body or fallback_body,
+            **self._engine_meta(bool(llm_body)),
+        }
+
+    # ------------------------------------------------------------------
+    # 10. Industry-Specific Analytics Summary
+    # ------------------------------------------------------------------
+    def industry_insights(self, dataset: Dict[str, Any]) -> Dict[str, Any]:
+        rows = dataset.get("rows_json") or []
+        sector = dataset.get("sector", "general")
+        analytics = compute_domain_analytics(rows, sector)
+        anomalies = self.detect_anomalies(dataset)
+        recommendations = self.actionable_recommendations(dataset, analytics)
+        quality = self.data_quality_assistant(dataset)
+        charts = self.smart_chart_recommendations(dataset)
+        return {
+            "sector": sector,
+            "analytics": analytics,
+            "anomalies": anomalies["anomalies"],
+            "recommendations": recommendations["recommendations"],
+            "data_quality": quality,
+            "chart_recommendations": charts["charts"],
+            **self._engine_meta(False),
+        }

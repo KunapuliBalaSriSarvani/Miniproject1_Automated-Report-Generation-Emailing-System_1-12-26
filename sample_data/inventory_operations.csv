@@ -1,0 +1,46 @@
+sku_id,item_name,category,warehouse,supplier,stock_on_hand,reorder_point,monthly_demand,unit_cost_usd,lead_time_days,defect_rate_pct,stock_status
+SKU-4001,Networking Module v2.1,Networking,WH-Central (Dallas),Nordic Logistics,74,58,60,217.6,13,1.06,Healthy
+SKU-4002,Storage Module v3.2,Storage Arrays,WH-West (Reno),Vertex Components,179,50,36,590.45,17,1.34,Healthy
+SKU-4003,IoT Module v4.0,IoT Sensors,WH-East (Newark),Delta Micro,10,73,29,432.25,21,3.79,Critical Low
+SKU-4004,Power Module v5.1,Power Units,WH-Central (Dallas),Apex Semiconductors,10,29,88,269.09,14,3.37,Critical Low
+SKU-4005,Compute Module v1.2,Compute Hardware,WH-West (Reno),Nordic Logistics,80,40,67,178.3,20,2.73,Healthy
+SKU-4006,Networking Module v2.0,Networking,WH-East (Newark),Vertex Components,143,64,103,51.61,20,1.28,Healthy
+SKU-4007,Storage Module v3.1,Storage Arrays,WH-Central (Dallas),Delta Micro,42,67,33,268.47,6,2.87,Reorder Needed
+SKU-4008,IoT Module v4.2,IoT Sensors,WH-West (Reno),Apex Semiconductors,80,34,54,556.08,13,0.93,Healthy
+SKU-4009,Power Module v5.0,Power Units,WH-East (Newark),Nordic Logistics,137,65,53,457.81,4,0.53,Healthy
+SKU-4010,Compute Module v1.1,Compute Hardware,WH-Central (Dallas),Vertex Components,19,52,55,48.0,7,2.49,Critical Low
+SKU-4011,Networking Module v2.2,Networking,WH-West (Reno),Delta Micro,197,41,40,418.35,16,2.22,Healthy
+SKU-4012,Storage Module v3.0,Storage Arrays,WH-East (Newark),Apex Semiconductors,184,32,29,808.82,20,0.33,Healthy
+SKU-4013,IoT Module v4.1,IoT Sensors,WH-Central (Dallas),Nordic Logistics,149,48,94,170.14,7,0.35,Healthy
+SKU-4014,Power Module v5.2,Power Units,WH-West (Reno),Vertex Components,99,48,25,222.51,10,2.6,Healthy
+SKU-4015,Compute Module v1.0,Compute Hardware,WH-East (Newark),Delta Micro,11,47,91,678.31,10,3.31,Critical Low
+SKU-4016,Networking Module v2.1,Networking,WH-Central (Dallas),Apex Semiconductors,113,76,42,65.94,13,3.02,Healthy
+SKU-4017,Storage Module v3.2,Storage Arrays,WH-West (Reno),Nordic Logistics,196,51,105,730.08,11,0.77,Healthy
+SKU-4018,IoT Module v4.0,IoT Sensors,WH-East (Newark),Vertex Components,105,69,33,781.98,18,1.0,Healthy
+SKU-4019,Power Module v5.1,Power Units,WH-Central (Dallas),Delta Micro,97,77,78,302.89,10,1.0,Healthy
+SKU-4020,Compute Module v1.2,Compute Hardware,WH-West (Reno),Apex Semiconductors,110,67,44,322.38,5,3.68,Healthy
+SKU-4021,Networking Module v2.0,Networking,WH-East (Newark),Nordic Logistics,172,42,64,475.45,20,1.39,Healthy
+SKU-4022,Storage Module v3.1,Storage Arrays,WH-Central (Dallas),Vertex Components,74,26,34,195.89,11,0.34,Healthy
+SKU-4023,IoT Module v4.2,IoT Sensors,WH-West (Reno),Delta Micro,96,63,75,660.62,13,1.77,Healthy
+SKU-4024,Power Module v5.0,Power Units,WH-East (Newark),Apex Semiconductors,106,57,34,805.08,9,1.12,Healthy
+SKU-4025,Compute Module v1.1,Compute Hardware,WH-Central (Dallas),Nordic Logistics,8,70,75,484.33,20,2.67,Critical Low
+SKU-4026,Networking Module v2.2,Networking,WH-West (Reno),Vertex Components,58,72,105,352.77,5,3.62,Reorder Needed
+SKU-4027,Storage Module v3.0,Storage Arrays,WH-East (Newark),Delta Micro,88,46,99,605.56,6,2.79,Healthy
+SKU-4028,IoT Module v4.1,IoT Sensors,WH-Central (Dallas),Apex Semiconductors,87,44,84,608.52,13,1.65,Healthy
+SKU-4029,Power Module v5.2,Power Units,WH-West (Reno),Nordic Logistics,5,43,90,400.28,15,2.64,Critical Low
+SKU-4030,Compute Module v1.0,Compute Hardware,WH-East (Newark),Vertex Components,153,36,98,299.3,20,3.2,Healthy
+SKU-4031,Networking Module v2.1,Networking,WH-Central (Dallas),Delta Micro,61,44,56,408.26,21,2.38,Healthy
+SKU-4032,Storage Module v3.2,Storage Arrays,WH-West (Reno),Apex Semiconductors,121,45,79,418.63,9,2.04,Healthy
+SKU-4033,IoT Module v4.0,IoT Sensors,WH-East (Newark),Nordic Logistics,176,75,41,116.65,19,2.59,Healthy
+SKU-4034,Power Module v5.1,Power Units,WH-Central (Dallas),Vertex Components,31,64,62,736.57,10,2.62,Critical Low
+SKU-4035,Compute Module v1.2,Compute Hardware,WH-West (Reno),Delta Micro,45,39,45,65.64,10,3.74,Healthy
+SKU-4036,Networking Module v2.0,Networking,WH-East (Newark),Apex Semiconductors,124,64,29,395.2,21,0.9,Healthy
+SKU-4037,Storage Module v3.1,Storage Arrays,WH-Central (Dallas),Nordic Logistics,134,69,69,382.71,7,2.56,Healthy
+SKU-4038,IoT Module v4.2,IoT Sensors,WH-West (Reno),Vertex Components,8,25,33,229.92,19,1.87,Critical Low
+SKU-4039,Power Module v5.0,Power Units,WH-East (Newark),Delta Micro,39,60,51,430.71,17,2.6,Reorder Needed
+SKU-4040,Compute Module v1.1,Compute Hardware,WH-Central (Dallas),Apex Semiconductors,89,60,96,847.78,17,2.41,Healthy
+SKU-4041,Networking Module v2.2,Networking,WH-West (Reno),Nordic Logistics,117,71,84,746.83,20,1.81,Healthy
+SKU-4042,Storage Module v3.0,Storage Arrays,WH-East (Newark),Vertex Components,123,35,80,264.02,10,3.22,Healthy
+SKU-4043,IoT Module v4.1,IoT Sensors,WH-Central (Dallas),Delta Micro,132,42,86,574.6,11,1.78,Healthy
+SKU-4044,Power Module v5.2,Power Units,WH-West (Reno),Apex Semiconductors,68,70,56,274.6,13,3.41,Reorder Needed
+SKU-4045,Compute Module v1.0,Compute Hardware,WH-East (Newark),Nordic Logistics,46,30,37,240.42,7,2.74,Healthy

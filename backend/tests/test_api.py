@@ -1,0 +1,253 @@
+"""Comprehensive Backend API & AI Engine Test Suite."""
+import io
+import os
+import sys
+import pytest
+from fastapi.testclient import TestClient
+
+# Force isolated local test DB before importing app
+os.environ["APP_STORAGE_MODE"] = "local"
+os.environ["LOCAL_DB_PATH"] = "backend/data/test_reportflow.db"
+
+BACKEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if BACKEND_DIR not in sys.path:
+    sys.path.insert(0, BACKEND_DIR)
+
+from app.main import app  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def client():
+    test_db = os.path.abspath(os.path.join(BACKEND_DIR, "data", "test_reportflow.db"))
+    if os.path.exists(test_db):
+        os.remove(test_db)
+    with TestClient(app) as c:
+        yield c
+    if os.path.exists(test_db):
+        os.remove(test_db)
+
+
+def _auth_headers(client: TestClient) -> dict:
+    resp = client.post("/api/auth/demo")
+    assert resp.status_code == 200
+    token = resp.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_health_and_demo_auth(client):
+    h = client.get("/health")
+    assert h.status_code == 200
+    assert h.json()["status"] == "ok"
+
+    headers = _auth_headers(client)
+    me = client.get("/api/auth/me", headers=headers)
+    assert me.status_code == 200
+    assert me.json()["user"]["email"] == "demo@reportflow.app"
+
+
+def test_overview_and_40_student_ai_academy_dataset(client):
+    headers = _auth_headers(client)
+    ov = client.get("/api/dashboard/overview", headers=headers)
+    assert ov.status_code == 200
+    data = ov.json()
+    assert data["active_dataset"]["row_count"] == 40
+    assert data["active_dataset"]["sector"] == "education"
+    assert len(data["analytics"]["kpis"]) >= 4
+    assert len(data["analytics"]["at_risk_records"]) > 0
+
+
+def test_multi_sector_sample_imports_and_csv_upload(client):
+    headers = _auth_headers(client)
+    for key in ["sales", "finance", "inventory", "operations"]:
+        r = client.post("/api/datasets/import-sample", json={"sample_key": key}, headers=headers)
+        assert r.status_code == 200
+        assert r.json()["dataset"]["row_count"] > 0
+
+    # Upload custom CSV
+    csv_bytes = b"region,revenue,units,margin\nNorth,12000,10,45\nSouth,18500,15,52\nWest,9400,8,39\n"
+    up = client.post(
+        "/api/datasets/upload",
+        files={"file": ("custom_sales.csv", io.BytesIO(csv_bytes), "text/csv")},
+        data={"name": "Custom Upload Test", "sector": "sales", "make_active": "false"},
+        headers=headers,
+    )
+    assert up.status_code == 200
+    assert up.json()["dataset"]["row_count"] == 3
+
+
+def test_all_ai_features_on_ai_academy(client):
+    headers = _auth_headers(client)
+    ds_list = client.get("/api/datasets", headers=headers).json()["datasets"]
+    academy_ds = next(d for d in ds_list if "AI Academy" in d["name"])
+    ds_id = academy_ds["id"]
+
+    # 1. Ask Your Data (including Cohort-B entity filtering)
+    ask = client.post("/api/ai/ask", json={"dataset_id": ds_id, "question": "Which students are at risk?"}, headers=headers)
+    assert ask.status_code == 200
+    assert len(ask.json()["evidence_rows"]) > 0
+    assert ask.json()["engine_mode"] in ("llm", "rule_based")
+
+    ask_cohort_b = client.post(
+        "/api/ai/ask",
+        json={"dataset_id": ds_id, "question": "Who are the top performers by internship readiness from cohort B?"},
+        headers=headers,
+    )
+    assert ask_cohort_b.status_code == 200
+    b_rows = ask_cohort_b.json()["evidence_rows"]
+    assert len(b_rows) > 0
+    assert all("Cohort-B" in r["cohort"] for r in b_rows)
+
+    # 2. Industry Insights + Anomalies + Recommendations + Quality + Charts
+    ins = client.get(f"/api/ai/insights/{ds_id}", headers=headers)
+    assert ins.status_code == 200
+    body = ins.json()
+    assert len(body["anomalies"]) > 0
+    assert len(body["recommendations"]) > 0
+    assert body["data_quality"]["quality_score"] > 0
+    assert len(body["chart_recommendations"]) > 0
+
+    # 3. NL Report Builder
+    nl = client.post(
+        "/api/ai/nl-builder",
+        json={"dataset_id": ds_id, "prompt": "Create an Excel report for at risk students grouped by track"},
+        headers=headers,
+    )
+    assert nl.status_code == 200
+    assert nl.json()["config"]["format"] == "excel"
+
+
+def test_report_generation_exports_compare_and_email_retry(client):
+    headers = _auth_headers(client)
+    ds_list = client.get("/api/datasets", headers=headers).json()["datasets"]
+    academy_ds = next(d for d in ds_list if "AI Academy" in d["name"])
+    ds_id = academy_ds["id"]
+
+    r1 = client.post(
+        "/api/reports/generate",
+        json={
+            "dataset_id": ds_id,
+            "title": "Cohort A & B Full Review",
+            "report_type": "performance",
+            "format": "pdf",
+            "group_by": "track",
+        },
+        headers=headers,
+    )
+    assert r1.status_code == 200
+    rep1_id = r1.json()["report"]["id"]
+
+    r2 = client.post(
+        "/api/reports/generate",
+        json={
+            "dataset_id": ds_id,
+            "title": "At-Risk Watchlist Slice",
+            "report_type": "intervention",
+            "format": "excel",
+            "filters": {"risk_status": {"op": "in", "value": ["At Risk", "Watchlist"]}},
+        },
+        headers=headers,
+    )
+    assert r2.status_code == 200
+    rep2_id = r2.json()["report"]["id"]
+
+    # Export PDF, Excel, CSV
+    for fmt in ("pdf", "excel", "csv"):
+        exp = client.get(f"/api/reports/{rep1_id}/export?format={fmt}", headers=headers)
+        assert exp.status_code == 200
+        assert len(exp.content) > 100
+
+    # Compare Reports
+    cmp = client.post("/api/reports/compare", json={"report_a_id": rep1_id, "report_b_id": rep2_id}, headers=headers)
+    assert cmp.status_code == 200
+    assert len(cmp.json()["comparison"]["metric_deltas"]) > 0
+
+    # AI Email Draft + Send + Retry
+    draft = client.post("/api/ai/email-draft", json={"report_id": rep1_id, "recipient_name": "Karunakar", "tone": "executive"}, headers=headers)
+    assert draft.status_code == 200
+    assert "subject" in draft.json()
+
+    send = client.post(
+        "/api/emails/send",
+        json={"report_id": rep1_id, "recipients": ["stakeholder@aiacademy.edu"], "subject": draft.json()["subject"], "body": draft.json()["body"]},
+        headers=headers,
+    )
+    assert send.status_code == 200
+    log_id = send.json()["email_logs"][0]["id"]
+
+    retry = client.post(f"/api/emails/{log_id}/retry", headers=headers)
+    assert retry.status_code == 200
+    assert retry.json()["email_log"]["retry_count"] == 1
+
+
+def test_schedules_templates_customers_activity_settings(client):
+    headers = _auth_headers(client)
+    ds_list = client.get("/api/datasets", headers=headers).json()["datasets"]
+    ds_id = ds_list[0]["id"]
+
+    sched = client.post(
+        "/api/schedules",
+        json={
+            "name": "Daily Morning Ops",
+            "dataset_id": ds_id,
+            "report_title": "Daily Automated Digest",
+            "report_type": "performance",
+            "format": "pdf",
+            "frequency": "daily",
+            "run_time": "09:00",
+            "recipients": ["ops@reportflow.app"],
+        },
+        headers=headers,
+    )
+    assert sched.status_code == 200
+    sched_id = sched.json()["schedule"]["id"]
+
+    run_now = client.post(f"/api/schedules/{sched_id}/run-now", headers=headers)
+    assert run_now.status_code == 200
+
+    assert client.get("/api/templates", headers=headers).status_code == 200
+    assert client.get("/api/customers", headers=headers).status_code == 200
+    assert client.get("/api/activity", headers=headers).status_code == 200
+    assert client.get("/api/settings", headers=headers).status_code == 200
+
+
+def test_distinct_reports_by_category_and_group_by(client):
+    headers = _auth_headers(client)
+    inv_res = client.post("/api/datasets/import-sample", json={"sample_key": "inventory"}, headers=headers)
+    assert inv_res.status_code == 200
+    inv_id = inv_res.json()["dataset"]["id"]
+
+    r_int = client.post(
+        "/api/reports/generate",
+        json={
+            "dataset_id": inv_id,
+            "title": "Warehouse Stockout Intervention",
+            "report_type": "intervention",
+            "format": "pdf",
+            "group_by": "warehouse",
+            "selected_metrics": ["stock_on_hand", "reorder_point"],
+        },
+        headers=headers,
+    )
+    assert r_int.status_code == 200
+    rep_int = r_int.json()["report"]
+
+    r_aud = client.post(
+        "/api/reports/generate",
+        json={
+            "dataset_id": inv_id,
+            "title": "Supplier Defect Audit",
+            "report_type": "audit",
+            "format": "excel",
+            "group_by": "supplier",
+            "selected_metrics": ["defect_rate_pct", "lead_time_days"],
+        },
+        headers=headers,
+    )
+    assert r_aud.status_code == 200
+    rep_aud = r_aud.json()["report"]
+
+    assert rep_int["row_count"] < rep_aud["row_count"]
+    assert "warehouse" in rep_int["calculated_metrics"]["grouped_summary"][0]
+    assert "supplier" in rep_aud["calculated_metrics"]["grouped_summary"][0]
+    assert client.get(f"/api/reports/{rep_int['id']}/export?format=pdf", headers=headers).status_code == 200
+    assert client.get(f"/api/reports/{rep_aud['id']}/export?format=excel", headers=headers).status_code == 200

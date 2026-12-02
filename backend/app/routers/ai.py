@@ -1,0 +1,96 @@
+"""AI Router: Ask Your Data, Insights, Anomalies, Recommendations, NL Report Builder, Quality, Charts, Email Draft."""
+from fastapi import APIRouter, Depends, HTTPException
+
+from app.core.security import get_current_user
+from app.dao.daos import AIInsightDAO, AuditDAO, DatasetDAO, ReportDAO
+from app.schemas.models import AskDataRequest, EmailDraftRequest, NLReportBuilderRequest
+from app.services.ai_service import AIService
+
+router = APIRouter(prefix="/api/ai", tags=["AI Intelligence"])
+
+
+@router.post("/ask")
+def ask_your_data(payload: AskDataRequest, user=Depends(get_current_user)):
+    ds = DatasetDAO().get_by_id(payload.dataset_id, user["organization_id"])
+    if not ds:
+        raise HTTPException(status_code=404, detail="Dataset not found.")
+    result = AIService().ask_your_data(ds, payload.question)
+
+    AIInsightDAO().create(
+        {
+            "organization_id": user["organization_id"],
+            "dataset_id": ds["id"],
+            "insight_type": "ask_data",
+            "title": payload.question[:120],
+            "content": result,
+            "engine_mode": result.get("engine_mode", "rule_based"),
+            "model_name": result.get("model_name"),
+            "severity": "info",
+        }
+    )
+    return result
+
+
+@router.get("/insights/{dataset_id}")
+def get_industry_insights(dataset_id: str, user=Depends(get_current_user)):
+    ds = DatasetDAO().get_by_id(dataset_id, user["organization_id"])
+    if not ds:
+        raise HTTPException(status_code=404, detail="Dataset not found.")
+    return AIService().industry_insights(ds)
+
+
+@router.get("/anomalies/{dataset_id}")
+def get_anomalies(dataset_id: str, user=Depends(get_current_user)):
+    ds = DatasetDAO().get_by_id(dataset_id, user["organization_id"])
+    if not ds:
+        raise HTTPException(status_code=404, detail="Dataset not found.")
+    return AIService().detect_anomalies(ds)
+
+
+@router.get("/data-quality/{dataset_id}")
+def get_data_quality(dataset_id: str, user=Depends(get_current_user)):
+    ds = DatasetDAO().get_by_id(dataset_id, user["organization_id"])
+    if not ds:
+        raise HTTPException(status_code=404, detail="Dataset not found.")
+    return AIService().data_quality_assistant(ds)
+
+
+@router.get("/charts/{dataset_id}")
+def get_chart_recommendations(dataset_id: str, user=Depends(get_current_user)):
+    ds = DatasetDAO().get_by_id(dataset_id, user["organization_id"])
+    if not ds:
+        raise HTTPException(status_code=404, detail="Dataset not found.")
+    return AIService().smart_chart_recommendations(ds)
+
+
+@router.post("/nl-builder")
+def nl_report_builder(payload: NLReportBuilderRequest, user=Depends(get_current_user)):
+    ds = DatasetDAO().get_by_id(payload.dataset_id, user["organization_id"])
+    if not ds:
+        raise HTTPException(status_code=404, detail="Dataset not found.")
+    res = AIService().nl_report_builder(ds, payload.prompt)
+    AuditDAO().log(
+        organization_id=user["organization_id"],
+        action="nl_report_configured",
+        resource_type="dataset",
+        resource_id=ds["id"],
+        user_id=user["id"],
+        user_email=user["email"],
+        level="info",
+        details={"prompt": payload.prompt},
+    )
+    return res
+
+
+@router.post("/email-draft")
+def draft_email(payload: EmailDraftRequest, user=Depends(get_current_user)):
+    rep = ReportDAO().get_by_id(payload.report_id, user["organization_id"])
+    if not rep:
+        raise HTTPException(status_code=404, detail="Report not found.")
+    return AIService().draft_email(rep, payload.recipient_name, payload.tone)
+
+
+@router.get("/history")
+def list_ai_history(user=Depends(get_current_user)):
+    items = AIInsightDAO().list_by_org(user["organization_id"], limit=50)
+    return {"history": items}
