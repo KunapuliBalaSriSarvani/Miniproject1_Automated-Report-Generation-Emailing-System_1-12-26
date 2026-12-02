@@ -74,10 +74,10 @@ def ensure_initial_seed() -> None:
             },
         )
 
-    # 2. Demo user (local mode seeds user_profiles directly; in Supabase mode, user registers or signs in via Supabase Auth)
-    if db.mode == "local":
-        existing_user = db.select_one("user_profiles", {"email": "demo@reportflow.app"})
-        if not existing_user:
+    # 2. Demo user (works in both Local SQLite and Supabase Auth modes)
+    existing_user = db.select_one("user_profiles", {"email": "demo@reportflow.app"})
+    if not existing_user:
+        if db.mode == "local":
             db.insert(
                 "user_profiles",
                 {
@@ -89,6 +89,38 @@ def ensure_initial_seed() -> None:
                     "role": "admin",
                 },
             )
+        else:
+            try:
+                assert db._supabase is not None
+                supa_uid = None
+                try:
+                    created = db._supabase.auth.admin.create_user(
+                        {
+                            "email": "demo@reportflow.app",
+                            "password": "ReportFlow2026!",
+                            "email_confirm": True,
+                        }
+                    )
+                    supa_uid = str(created.user.id)
+                except Exception:
+                    users_resp = db._supabase.auth.admin.list_users()
+                    for u in users_resp:
+                        if getattr(u, "email", "") == "demo@reportflow.app":
+                            supa_uid = str(u.id)
+                            break
+                if supa_uid:
+                    db.insert(
+                        "user_profiles",
+                        {
+                            "id": supa_uid,
+                            "organization_id": DEMO_ORG_ID,
+                            "full_name": "Sarvani Admin",
+                            "email": "demo@reportflow.app",
+                            "role": "admin",
+                        },
+                    )
+            except Exception:
+                pass
 
     # 3. Customers / Stakeholders
     customer_dao = CustomerDAO(db)

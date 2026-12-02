@@ -32,6 +32,21 @@ def register(payload: RegisterRequest):
     )
 
     user_id = str(uuid.uuid4())
+    if db.mode == "supabase":
+        try:
+            assert db._supabase is not None
+            auth_res = db._supabase.auth.admin.create_user(
+                {
+                    "email": payload.email.lower(),
+                    "password": payload.password,
+                    "email_confirm": True,
+                }
+            )
+            user_id = str(auth_res.user.id)
+        except Exception as exc:
+            db.delete("organizations", {"id": org["id"]})
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Supabase registration failed: {exc}")
+
     user = db.insert(
         "user_profiles",
         {
@@ -65,9 +80,20 @@ def register(payload: RegisterRequest):
 @router.post("/login")
 def login(payload: LoginRequest):
     db = get_db()
-    user = db.select_one("user_profiles", {"email": payload.email.lower()})
-    if not user or not verify_password(payload.password, user.get("password_hash", "")):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password.")
+    email_lower = payload.email.lower()
+    if db.mode == "supabase":
+        try:
+            assert db._supabase is not None
+            db._supabase.auth.sign_in_with_password({"email": email_lower, "password": payload.password})
+        except Exception:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password.")
+        user = db.select_one("user_profiles", {"email": email_lower})
+        if not user:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User profile not found.")
+    else:
+        user = db.select_one("user_profiles", {"email": email_lower})
+        if not user or not verify_password(payload.password, user.get("password_hash", "")):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password.")
 
     org = db.select_one("organizations", {"id": user["organization_id"]})
     token = create_access_token({"sub": user["id"], "email": user["email"], "org": user["organization_id"], "role": user["role"]})
