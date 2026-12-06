@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Mail, RefreshCw, Send } from 'lucide-react';
+import { Mail, RefreshCw, Send, Trash2 } from 'lucide-react';
 import { Badge, Button, Card, CardHeader, EmptyState, Skeleton } from '@/components/ui/Primitives';
 import { DataTable, type ColumnDef } from '@/components/ui/DataTable';
 import { useToast } from '@/components/ui/ToastContext';
@@ -14,7 +14,7 @@ export function EmailDeliveryPage() {
   const [loading, setLoading] = useState(true);
 
   const [reportId, setReportId] = useState('');
-  const [recipients, setRecipients] = useState('karunakar.eede@aiacademy.edu');
+  const [recipients, setRecipients] = useState('');
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
   const [sending, setSending] = useState(false);
@@ -115,6 +115,16 @@ export function EmailDeliveryPage() {
     }
   };
 
+  const handleDeleteLog = async (logId: string) => {
+    try {
+      await api.del(`/api/emails/${logId}`);
+      toast('Email log entry deleted.', 'info');
+      await loadData();
+    } catch (err: any) {
+      toast(err.message, 'error');
+    }
+  };
+
   const columns: ColumnDef<EmailLogRecord>[] = [
     { key: 'sent_to', label: 'Recipient' },
     { key: 'subject', label: 'Subject' },
@@ -152,14 +162,24 @@ export function EmailDeliveryPage() {
       label: 'Action',
       sortable: false,
       render: (r) => (
-        <Button
-          size="sm"
-          variant={r.status === 'Failed' ? 'secondary' : 'outline'}
-          disabled={retryingId === r.id}
-          onClick={() => handleRetry(r.id)}
-        >
-          <RefreshCw className="w-3 h-3" aria-hidden="true" /> Retry
-        </Button>
+        <div className="flex items-center gap-1.5">
+          <Button
+            size="sm"
+            variant={r.status === 'Failed' ? 'secondary' : 'outline'}
+            disabled={retryingId === r.id}
+            onClick={() => handleRetry(r.id)}
+          >
+            <RefreshCw className="w-3 h-3" aria-hidden="true" /> Retry
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={`Delete log for ${r.sent_to}`}
+            onClick={() => handleDeleteLog(r.id)}
+          >
+            <Trash2 className="w-3.5 h-3.5 text-slate-500 hover:text-rose-600" />
+          </Button>
+        </div>
       ),
     },
   ];
@@ -217,6 +237,7 @@ export function EmailDeliveryPage() {
                 required
                 value={recipients}
                 onChange={(e) => setRecipients(e.target.value)}
+                placeholder="e.g. colleague@company.com, manager@org.com"
                 className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm bg-white"
               />
             </div>

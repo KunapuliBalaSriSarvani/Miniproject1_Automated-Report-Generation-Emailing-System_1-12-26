@@ -178,6 +178,10 @@ def test_report_generation_exports_compare_and_email_retry(client):
     assert retry.status_code == 200
     assert retry.json()["email_log"]["retry_count"] == 1
 
+    del_log = client.delete(f"/api/emails/{log_id}", headers=headers)
+    assert del_log.status_code == 200
+    assert del_log.json()["deleted"] is True
+
 
 def test_schedules_templates_customers_activity_settings(client):
     headers = _auth_headers(client)
@@ -251,3 +255,57 @@ def test_distinct_reports_by_category_and_group_by(client):
     assert "supplier" in rep_aud["calculated_metrics"]["grouped_summary"][0]
     assert client.get(f"/api/reports/{rep_int['id']}/export?format=pdf", headers=headers).status_code == 200
     assert client.get(f"/api/reports/{rep_aud['id']}/export?format=excel", headers=headers).status_code == 200
+
+
+def test_house_prices_correlation_qa_and_narrative_report(client):
+    headers = _auth_headers(client)
+    csv_bytes = (
+        b"Age,Area,Price,Bedrooms,Location,Bathrooms\n"
+        b"5,1922,7471000,3,Vijayawada,4\n"
+        b"8,2920,19180000,4,Bengaluru,4\n"
+        b"15,2318,12780000,4,Chennai,4\n"
+        b"3,1325,6736000,3,Visakhapatnam,3\n"
+        b"2,1116,5815000,2,Hyderabad,2\n"
+        b"27,2020,10363000,3,Hyderabad,2\n"
+    )
+    up = client.post(
+        "/api/datasets/upload",
+        files={"file": ("house_prices_500.csv", io.BytesIO(csv_bytes), "text/csv")},
+        data={"name": "house_prices_500", "sector": "sales", "make_active": "false"},
+        headers=headers,
+    )
+    assert up.status_code == 200
+    ds_id = up.json()["dataset"]["id"]
+
+    ask = client.post(
+        "/api/ai/ask",
+        json={
+            "dataset_id": ds_id,
+            "question": "Which features have the strongest correlation with SalePrice? Does overall quality (OverallQual) affect house prices?",
+        },
+        headers=headers,
+    )
+    assert ask.status_code == 200
+    body = ask.json()
+    assert "Price" in body["answer"]
+    assert "Area" in body["answer"]
+    assert "OverallQual" in body["answer"]
+    assert body["evidence_rows"][0]["feature"] == "Area"
+
+    rep = client.post(
+        "/api/reports/generate",
+        json={
+            "dataset_id": ds_id,
+            "title": "House Prices Regression Drivers",
+            "report_type": "audit",
+            "format": "pdf",
+            "group_by": "Location",
+            "notes": "Which features correlate strongest with Price?",
+        },
+        headers=headers,
+    )
+    assert rep.status_code == 200
+    cm = rep.json()["report"]["calculated_metrics"]
+    assert cm["narrative_sections"]["drivers_prose"]
+    assert cm["narrative_sections"]["question_prose"]
+    assert client.get(f"/api/reports/{rep.json()['report']['id']}/export?format=pdf", headers=headers).status_code == 200

@@ -27,6 +27,7 @@ export function ReportBuilderPage() {
   const [customerId, setCustomerId] = useState('');
   const [templateId, setTemplateId] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [focusQuestion, setFocusQuestion] = useState('');
   const [includeAi, setIncludeAi] = useState(true);
   const [nlPrompt, setNlPrompt] = useState('');
   const [nlExplanation, setNlExplanation] = useState('');
@@ -40,6 +41,7 @@ export function ReportBuilderPage() {
     setGroupBy(defaultGroup);
     setActiveFilters({});
     setSearchQuery('');
+    setFocusQuestion('');
     setNlPrompt('');
     setNlExplanation('');
     setTemplateId('');
@@ -173,6 +175,7 @@ export function ReportBuilderPage() {
         selected_metrics: selectedMetrics,
         filters: Object.keys(activeFilters).length ? activeFilters : undefined,
         search_query: searchQuery.trim() || undefined,
+        notes: focusQuestion.trim() || undefined,
         include_ai_summary: includeAi,
       });
       toast('Report generated with verified calculations & charts!', 'success');
@@ -396,18 +399,33 @@ export function ReportBuilderPage() {
             </div>
           </div>
 
-          <div>
-            <label htmlFor="rb-search" className="block text-xs font-medium text-slate-700 mb-1">
-              Optional Row Filter / Search Slice (e.g. "Cohort-B", "WH-East", "Europe", "Critical Low")
-            </label>
-            <input
-              id="rb-search"
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Leave blank to include all rows (or automatic intervention slice)..."
-              className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm bg-white"
-            />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="rb-search" className="block text-xs font-medium text-slate-700 mb-1">
+                Optional Row Filter / Search Slice (e.g. "Cohort-B", "WH-East", "Hyderabad")
+              </label>
+              <input
+                id="rb-search"
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Leave blank to include all rows (or automatic intervention slice)..."
+                className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm bg-white"
+              />
+            </div>
+            <div>
+              <label htmlFor="rb-focus" className="block text-xs font-medium text-slate-700 mb-1">
+                Target Question for Report Narrative (Optional)
+              </label>
+              <input
+                id="rb-focus"
+                type="text"
+                value={focusQuestion}
+                onChange={(e) => setFocusQuestion(e.target.value)}
+                placeholder="e.g. Which features correlate strongest with Price?"
+                className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm bg-white"
+              />
+            </div>
           </div>
 
           {Object.keys(activeFilters).length > 0 && (

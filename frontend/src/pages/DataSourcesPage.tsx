@@ -64,7 +64,11 @@ export function DataSourcesPage() {
   };
 
   useEffect(() => {
-    if (selectedId) loadRows(selectedId);
+    if (!selectedId) return;
+    const handle = window.setTimeout(() => {
+      loadRows(selectedId);
+    }, search ? 250 : 0);
+    return () => window.clearTimeout(handle);
   }, [selectedId, search, filterCol, filterVal]);
 
   const handleUpload = async (e: React.FormEvent) => {

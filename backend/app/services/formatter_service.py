@@ -295,9 +295,23 @@ class FormatterService:
         elements: List[Any] = [banner_tbl, Spacer(1, 8)]
 
         ai_sum = report.get("ai_summary") or {}
-        if ai_sum.get("summary"):
-            elements.append(Paragraph("Executive Summary & Key Findings", h2_style))
-            elements.append(Paragraph(ai_sum["summary"], body_style))
+        narrative = calc.get("narrative_sections") or {}
+        if ai_sum.get("summary") or narrative:
+            elements.append(Paragraph("Executive Summary & Analytical Narrative", h2_style))
+            if ai_sum.get("summary"):
+                elements.append(Paragraph(ai_sum["summary"], body_style))
+                elements.append(Spacer(1, 4))
+            for para_key, label in [
+                ("question_prose", "Targeted Question Analysis"),
+                ("overview_prose", "Scope & Statistical Overview"),
+                ("drivers_prose", "Key Drivers & Correlation Findings"),
+                ("segment_prose", "Segment Comparison Insights"),
+                ("risk_prose", "Risk & Operational Outlook"),
+            ]:
+                text = narrative.get(para_key)
+                if text:
+                    elements.append(Paragraph(f"<b>{label}:</b> {text}", body_style))
+                    elements.append(Spacer(1, 3))
             for hl in (calc.get("highlights") or [])[:4]:
                 elements.append(Paragraph(f"&bull; {hl}", bullet_style))
             elements.append(Spacer(1, 6))
@@ -387,9 +401,9 @@ class FormatterService:
             elements.append(ins_tbl)
             elements.append(Spacer(1, 8))
 
-        # Detailed Data Breakdown with conditional status coloring
+        # Detailed Data Breakdown with conditional status coloring (concise 25-row executive sample)
         if rows:
-            elements.append(Paragraph(f"Detailed Data Breakdown (Showing {min(len(rows), 45)} of {len(rows)} records)", h2_style))
+            elements.append(Paragraph(f"Representative Data Records (Showing {min(len(rows), 25)} of {len(rows)} records)", h2_style))
             df = pd.DataFrame(rows)
             display_cols = self._ordered_columns(df, report)
             table_rows = [[Paragraph(f"<b>{c.replace('_', ' ').title()}</b>", ParagraphStyle("H", parent=cell_style, textColor=colors.white)) for c in display_cols]]
@@ -401,7 +415,7 @@ class FormatterService:
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
                 ("PADDING", (0, 0), (-1, -1), 4),
             ]
-            for r_idx, rec in enumerate(df[display_cols].head(45).to_dict(orient="records"), start=1):
+            for r_idx, rec in enumerate(df[display_cols].head(25).to_dict(orient="records"), start=1):
                 row_cells = []
                 for c_idx, c in enumerate(display_cols):
                     val_str = str(rec.get(c, ""))

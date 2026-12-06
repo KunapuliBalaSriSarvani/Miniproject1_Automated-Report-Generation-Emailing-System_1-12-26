@@ -20,7 +20,7 @@ export function SchedulesPage() {
   const [runTime, setRunTime] = useState('08:30');
   const [dayOfWeek, setDayOfWeek] = useState('monday');
   const [dayOfMonth, setDayOfMonth] = useState(1);
-  const [recipients, setRecipients] = useState('karunakar.eede@aiacademy.edu');
+  const [recipients, setRecipients] = useState('');
   const [creating, setCreating] = useState(false);
 
   const loadAll = async () => {
@@ -258,6 +258,7 @@ export function SchedulesPage() {
               required
               value={recipients}
               onChange={(e) => setRecipients(e.target.value)}
+              placeholder="e.g. team@company.com, director@org.com"
               className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm bg-white"
             />
           </div>

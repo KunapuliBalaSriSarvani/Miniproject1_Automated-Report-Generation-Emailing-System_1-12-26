@@ -41,3 +41,11 @@ def retry_email(email_log_id: str, user=Depends(get_current_user)):
         return {"email_log": new_log}
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.delete("/{email_log_id}")
+def delete_email_log(email_log_id: str, user=Depends(get_current_user)):
+    ok = EmailLogDAO().delete_by_id(email_log_id, user["organization_id"])
+    if not ok:
+        raise HTTPException(status_code=404, detail="Email log entry not found.")
+    return {"deleted": True}

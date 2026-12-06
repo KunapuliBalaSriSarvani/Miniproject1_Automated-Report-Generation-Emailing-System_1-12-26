@@ -1,20 +1,31 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from '@/components/layout/AppShell';
+import { Skeleton } from '@/components/ui/Primitives';
 import { ToastProvider } from '@/components/ui/ToastContext';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
-import { ActivityLogsPage } from '@/pages/ActivityLogsPage';
-import { AIInsightsPage } from '@/pages/AIInsightsPage';
-import { AskYourDataPage } from '@/pages/AskYourDataPage';
-import { DashboardPage } from '@/pages/DashboardPage';
-import { DataSourcesPage } from '@/pages/DataSourcesPage';
-import { EmailDeliveryPage } from '@/pages/EmailDeliveryPage';
 import { LoginPage } from '@/pages/LoginPage';
-import { ReportBuilderPage } from '@/pages/ReportBuilderPage';
-import { ReportsPage } from '@/pages/ReportsPage';
-import { SchedulesPage } from '@/pages/SchedulesPage';
-import { SettingsPage } from '@/pages/SettingsPage';
-import { TemplatesPage } from '@/pages/TemplatesPage';
+
+const DashboardPage = lazy(() => import('@/pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
+const DataSourcesPage = lazy(() => import('@/pages/DataSourcesPage').then((m) => ({ default: m.DataSourcesPage })));
+const ReportsPage = lazy(() => import('@/pages/ReportsPage').then((m) => ({ default: m.ReportsPage })));
+const ReportBuilderPage = lazy(() => import('@/pages/ReportBuilderPage').then((m) => ({ default: m.ReportBuilderPage })));
+const AIInsightsPage = lazy(() => import('@/pages/AIInsightsPage').then((m) => ({ default: m.AIInsightsPage })));
+const AskYourDataPage = lazy(() => import('@/pages/AskYourDataPage').then((m) => ({ default: m.AskYourDataPage })));
+const SchedulesPage = lazy(() => import('@/pages/SchedulesPage').then((m) => ({ default: m.SchedulesPage })));
+const EmailDeliveryPage = lazy(() => import('@/pages/EmailDeliveryPage').then((m) => ({ default: m.EmailDeliveryPage })));
+const TemplatesPage = lazy(() => import('@/pages/TemplatesPage').then((m) => ({ default: m.TemplatesPage })));
+const ActivityLogsPage = lazy(() => import('@/pages/ActivityLogsPage').then((m) => ({ default: m.ActivityLogsPage })));
+const SettingsPage = lazy(() => import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+
+function PageFallback() {
+  return (
+    <div className="space-y-4">
+      <Skeleton className="h-10 w-64" />
+      <Skeleton className="h-48 w-full" />
+    </div>
+  );
+}
 
 function ProtectedRoutes() {
   const { user, loading } = useAuth();
@@ -33,20 +44,22 @@ function ProtectedRoutes() {
 
   return (
     <AppShell>
-      <Routes>
-        <Route path="/" element={<DashboardPage />} />
-        <Route path="/data-sources" element={<DataSourcesPage />} />
-        <Route path="/reports" element={<ReportsPage />} />
-        <Route path="/report-builder" element={<ReportBuilderPage />} />
-        <Route path="/ai-insights" element={<AIInsightsPage />} />
-        <Route path="/ask-data" element={<AskYourDataPage />} />
-        <Route path="/schedules" element={<SchedulesPage />} />
-        <Route path="/email-delivery" element={<EmailDeliveryPage />} />
-        <Route path="/templates" element={<TemplatesPage />} />
-        <Route path="/activity-logs" element={<ActivityLogsPage />} />
-        <Route path="/settings" element={<SettingsPage />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <Suspense fallback={<PageFallback />}>
+        <Routes>
+          <Route path="/" element={<DashboardPage />} />
+          <Route path="/data-sources" element={<DataSourcesPage />} />
+          <Route path="/reports" element={<ReportsPage />} />
+          <Route path="/report-builder" element={<ReportBuilderPage />} />
+          <Route path="/ai-insights" element={<AIInsightsPage />} />
+          <Route path="/ask-data" element={<AskYourDataPage />} />
+          <Route path="/schedules" element={<SchedulesPage />} />
+          <Route path="/email-delivery" element={<EmailDeliveryPage />} />
+          <Route path="/templates" element={<TemplatesPage />} />
+          <Route path="/activity-logs" element={<ActivityLogsPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
     </AppShell>
   );
 }

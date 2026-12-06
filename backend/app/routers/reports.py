@@ -15,7 +15,13 @@ router = APIRouter(prefix="/api/reports", tags=["Reports"])
 @router.get("")
 def list_reports(user=Depends(get_current_user)):
     reports = ReportDAO().list_reports(user["organization_id"], limit=100)
-    return {"reports": reports}
+    # Strip heavy preview_rows in list endpoint for fast low-latency responses
+    slim = []
+    for r in reports:
+        cm = dict(r.get("calculated_metrics") or {})
+        cm.pop("preview_rows", None)
+        slim.append({**r, "calculated_metrics": cm})
+    return {"reports": slim}
 
 
 @router.post("/generate")

@@ -15,7 +15,7 @@ export function ReportsPage() {
 
   const [previewReport, setPreviewReport] = useState<ReportRecord | null>(null);
   const [emailReport, setEmailReport] = useState<ReportRecord | null>(null);
-  const [recipients, setRecipients] = useState('karunakar.eede@aiacademy.edu');
+  const [recipients, setRecipients] = useState('');
   const [emailSubject, setEmailSubject] = useState('');
   const [emailBody, setEmailBody] = useState('');
   const [emailTone, setEmailTone] = useState<'executive' | 'coaching' | 'urgent' | 'friendly'>('executive');
@@ -68,6 +68,16 @@ export function ReportsPage() {
       toast('AI Email Assistant drafted subject and message.', 'success');
     } catch (err: any) {
       toast(err.message, 'error');
+    }
+  };
+
+  const openPreview = async (rep: ReportRecord) => {
+    setPreviewReport(rep);
+    try {
+      const res = await api.get<{ report: ReportRecord }>(`/api/reports/${rep.id}`);
+      setPreviewReport(res.report);
+    } catch {
+      // keep initial summary view if fetch fails
     }
   };
 
@@ -199,7 +209,7 @@ export function ReportsPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    <Button size="sm" variant="outline" onClick={() => setPreviewReport(rep)}>
+                    <Button size="sm" variant="outline" onClick={() => openPreview(rep)}>
                       <Eye className="w-3.5 h-3.5" aria-hidden="true" /> Preview
                     </Button>
                     <Button size="sm" variant="outline" onClick={() => handleExport(rep, 'pdf')}>
@@ -331,6 +341,18 @@ export function ReportsPage() {
                   </Badge>
                 </div>
                 <p className="text-sm text-navy leading-relaxed">{previewReport.ai_summary.summary}</p>
+              </div>
+            )}
+
+            {(previewReport.calculated_metrics as any)?.narrative_sections && (
+              <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-2 text-xs text-slate-700 leading-relaxed">
+                <h3 className="text-xs font-semibold text-navy uppercase tracking-wide">
+                  Written Analytical Narrative
+                </h3>
+                {['question_prose', 'overview_prose', 'drivers_prose', 'segment_prose', 'risk_prose'].map((key) => {
+                  const txt = (previewReport.calculated_metrics as any).narrative_sections[key];
+                  return txt ? <p key={key}>{txt}</p> : null;
+                })}
               </div>
             )}
 
@@ -513,6 +535,7 @@ export function ReportsPage() {
               required
               value={recipients}
               onChange={(e) => setRecipients(e.target.value)}
+              placeholder="e.g. colleague@company.com, lead@org.com"
               className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm bg-white"
             />
           </div>

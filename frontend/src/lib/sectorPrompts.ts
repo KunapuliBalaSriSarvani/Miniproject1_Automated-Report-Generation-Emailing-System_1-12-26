@@ -226,50 +226,89 @@ const REPORT_PRESETS_BY_SECTOR: Record<string, SectorReportPreset[]> = {
   ],
 };
 
+function matchesBuiltInSchema(dataset: Dataset): string | null {
+  const cols = new Set(dataset.columns_schema.map((c) => c.name.toLowerCase()));
+  if (cols.has('internship_readiness_score') && cols.has('attendance_pct')) return 'education';
+  if (cols.has('stock_on_hand') && cols.has('reorder_point')) return 'inventory';
+  if (cols.has('revenue_usd') && cols.has('profit_margin_pct')) return 'sales';
+  if (cols.has('budget_usd') && cols.has('actual_spend_usd')) return 'finance';
+  if (cols.has('resolution_hours') && cols.has('sla_met')) return 'operations';
+  return null;
+}
+
 export function getAskQuestionsForDataset(dataset?: Dataset | null): string[] {
   if (!dataset) return ASK_QUESTIONS_BY_SECTOR.education;
-  if (ASK_QUESTIONS_BY_SECTOR[dataset.sector]) {
-    return ASK_QUESTIONS_BY_SECTOR[dataset.sector];
+  const builtIn = matchesBuiltInSchema(dataset);
+  if (builtIn && ASK_QUESTIONS_BY_SECTOR[builtIn]) {
+    return ASK_QUESTIONS_BY_SECTOR[builtIn];
   }
+
+  // Dynamically generate domain-accurate questions from actual uploaded dataset columns
   const numCols = dataset.columns_schema.filter((c) => c.type === 'numeric').map((c) => c.name);
   const catCols = dataset.columns_schema
     .filter((c) => c.type === 'categorical' && !c.name.toLowerCase().includes('id') && !c.name.toLowerCase().includes('name'))
     .map((c) => c.name);
+  const targetNum =
+    numCols.find((c) => /price|amount|total|score|salary|value|sales|target/i.test(c)) || numCols[numCols.length - 1] || numCols[0];
+  const secondaryNum = numCols.find((c) => c !== targetNum) || numCols[0];
+
   const q: string[] = [];
-  if (numCols[0]) q.push(`Who are the top performers by ${numCols[0].replace(/_/g, ' ')}?`);
-  if (catCols[0]) q.push(`Compare metrics across ${catCols[0].replace(/_/g, ' ')}`);
-  if (numCols[1]) q.push(`Which records have the lowest ${numCols[1].replace(/_/g, ' ')}?`);
+  if (targetNum && numCols.length >= 2) {
+    q.push(`Which features have the strongest correlation with ${targetNum}?`);
+  }
+  if (targetNum) {
+    q.push(`What are the top records with highest ${targetNum.replace(/_/g, ' ')}?`);
+  }
+  if (catCols[0]) {
+    q.push(`Compare average ${targetNum ? targetNum.replace(/_/g, ' ') : 'metrics'} across ${catCols[0].replace(/_/g, ' ')}`);
+  }
+  if (secondaryNum) {
+    q.push(`Detect statistical outliers and anomalies in ${secondaryNum.replace(/_/g, ' ')}`);
+  }
   q.push('Give me a statistical average summary of all metrics');
   return q;
 }
 
 export function getReportPresetsForDataset(dataset?: Dataset | null): SectorReportPreset[] {
   if (!dataset) return [];
-  if (REPORT_PRESETS_BY_SECTOR[dataset.sector]) {
-    return REPORT_PRESETS_BY_SECTOR[dataset.sector];
+  const builtIn = matchesBuiltInSchema(dataset);
+  if (builtIn && REPORT_PRESETS_BY_SECTOR[builtIn]) {
+    return REPORT_PRESETS_BY_SECTOR[builtIn];
   }
+
   const numCols = dataset.columns_schema.filter((c) => c.type === 'numeric').map((c) => c.name);
   const catCols = dataset.columns_schema
     .filter((c) => c.type === 'categorical' && !c.name.toLowerCase().includes('id') && !c.name.toLowerCase().includes('name'))
     .map((c) => c.name);
+  const targetNum =
+    numCols.find((c) => /price|amount|total|score|salary|value|sales|target/i.test(c)) || numCols[numCols.length - 1] || numCols[0];
   const g1 = catCols[0];
   const g2 = catCols[1] || catCols[0];
+
   return [
     {
-      label: `${dataset.name} Executive Summary`,
-      prompt: `Create an executive PDF report${g1 ? ` grouped by ${g1}` : ''} tracking ${numCols.slice(0, 3).join(', ')}`,
+      label: `${dataset.name} Executive & Drivers Brief`,
+      prompt: `Create an executive PDF report${g1 ? ` grouped by ${g1}` : ''} analyzing ${numCols.slice(0, 4).join(', ')}`,
       report_type: 'executive',
       format: 'pdf',
       group_by: g1,
-      metrics: numCols.slice(0, 4),
+      metrics: numCols.slice(0, 5),
     },
     {
-      label: `${dataset.name} Detailed Workbook`,
-      prompt: `Generate an Excel audit report${g2 ? ` grouped by ${g2}` : ''} across all numeric metrics`,
+      label: `Correlation & Statistical Audit (${targetNum || 'All Metrics'})`,
+      prompt: `Generate an Excel audit report${g2 ? ` grouped by ${g2}` : ''} tracking correlations and variance across ${numCols.slice(0, 5).join(', ')}`,
       report_type: 'audit',
       format: 'excel',
       group_by: g2,
       metrics: numCols.slice(0, 5),
+    },
+    {
+      label: `Performance Breakdown by ${g1 ? g1.replace(/_/g, ' ') : 'Dataset'}`,
+      prompt: `Create a PDF performance report${g1 ? ` grouped by ${g1}` : ''} for ${numCols.slice(0, 4).join(', ')}`,
+      report_type: 'performance',
+      format: 'pdf',
+      group_by: g1,
+      metrics: numCols.slice(0, 4),
     },
   ];
 }
@@ -280,7 +319,7 @@ export function buildDefaultReportTitle(dataset: Dataset, reportType: string, gr
     performance: 'Performance Report',
     intervention: 'Risk & Intervention Alert',
     executive: 'Executive Briefing',
-    audit: 'Data & Metric Audit',
+    audit: 'Data & Correlation Audit',
     sales: 'Sales & Margin Report',
     finance: 'Budget & Variance Report',
     operations: 'Operations & SLA Report',

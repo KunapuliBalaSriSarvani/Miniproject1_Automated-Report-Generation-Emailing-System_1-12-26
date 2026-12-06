@@ -41,7 +41,12 @@ Button.displayName = 'Button';
 
 export function Card({ className, children }: { className?: string; children: React.ReactNode }) {
   return (
-    <div className={cn('bg-surface border border-slate-200/90 rounded-xl shadow-card', className)}>
+    <div
+      className={cn(
+        'bg-surface border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04),0_6px_16px_-6px_rgba(15,23,42,0.06)] hover:shadow-[0_4px_12px_rgba(15,23,42,0.05),0_12px_22px_-8px_rgba(29,78,216,0.08)] transition-shadow duration-200',
+        className,
+      )}
+    >
       {children}
     </div>
   );

@@ -169,6 +169,25 @@ class ReportService:
         slice_ds = {**dataset, "rows_json": filtered_rows, "row_count": len(filtered_rows)}
         anomalies_res = self.ai_service.detect_anomalies(slice_ds)
         recs_res = self.ai_service.actionable_recommendations(slice_ds, analytics)
+        anomalies_list = anomalies_res.get("anomalies", [])[:5]
+        recs_list = recs_res.get("recommendations", [])[:4]
+
+        narrative_sections = self.ai_service.generate_narrative_sections(
+            dataset=dataset,
+            df=filtered_df,
+            summary_stats=summary_stats,
+            grouped_summary=grouped_summary,
+            anomalies=anomalies_list,
+            recommendations=recs_list,
+            title=title,
+            report_type=report_type,
+            group_by=group_by,
+            focus_question=notes,
+        )
+
+        correlations: List[Dict[str, Any]] = []
+        if not filtered_df.empty and len(target_metrics) >= 2:
+            correlations = self.ai_service.compute_correlations(filtered_df, target_metrics[-1], target_metrics)
 
         calculated_metrics = {
             "dataset_name": dataset.get("name"),
@@ -179,8 +198,10 @@ class ReportService:
             "kpis": merged_kpis[:5],
             "charts": analytics.get("charts", {}),
             "highlights": merged_highlights[:5],
-            "anomalies": anomalies_res.get("anomalies", [])[:5],
-            "recommendations": recs_res.get("recommendations", [])[:4],
+            "narrative_sections": narrative_sections,
+            "correlations": correlations,
+            "anomalies": anomalies_list,
+            "recommendations": recs_list,
             "summary_stats": summary_stats,
             "grouped_summary": grouped_summary,
             "top_performers": analytics.get("top_performers", []),

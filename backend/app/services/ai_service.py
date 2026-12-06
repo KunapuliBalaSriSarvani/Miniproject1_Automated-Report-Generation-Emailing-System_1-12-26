@@ -100,6 +100,56 @@ class AIService:
 
         return filtered, applied
 
+    def _resolve_numeric_col(self, q_lower: str, num_cols: List[str]) -> Optional[str]:
+        if not num_cols:
+            return None
+        # Exact or normalized name match
+        for c in num_cols:
+            norm_c = c.lower().replace("_", " ")
+            if norm_c in q_lower or c.lower() in q_lower:
+                return c
+        # Suffix / token match (e.g. "SalePrice" / "house prices" -> "Price")
+        tokens = re.findall(r"[a-z]+", q_lower)
+        for c in num_cols:
+            c_low = c.lower()
+            if any(len(t) >= 4 and (c_low in t or t in c_low or t.rstrip("s") == c_low) for t in tokens):
+                return c
+        # Domain preference fallback
+        for cand in [
+            "internship_readiness_score", "price", "saleprice", "revenue_usd",
+            "csat_score", "variance_pct", "actual_spend_usd", "stock_on_hand",
+            "defect_rate_pct", "resolution_hours",
+        ]:
+            match = next((c for c in num_cols if c.lower() == cand), None)
+            if match:
+                return match
+        return num_cols[-1] if len(num_cols) > 1 else num_cols[0]
+
+    def compute_correlations(self, df: pd.DataFrame, target_col: str, num_cols: List[str]) -> List[Dict[str, Any]]:
+        results: List[Dict[str, Any]] = []
+        target_s = pd.to_numeric(df[target_col], errors="coerce")
+        for col in num_cols:
+            if col == target_col:
+                continue
+            s = pd.to_numeric(df[col], errors="coerce")
+            valid = pd.concat([target_s, s], axis=1).dropna()
+            if len(valid) < 3 or valid[col].std() == 0 or valid[target_col].std() == 0:
+                continue
+            r = float(valid[col].corr(valid[target_col]))
+            if pd.isna(r):
+                continue
+            abs_r = abs(r)
+            strength = "Very Strong" if abs_r >= 0.75 else "Strong" if abs_r >= 0.5 else "Moderate" if abs_r >= 0.3 else "Weak"
+            results.append({
+                "feature": col,
+                "correlation_r": round(r, 3),
+                "r_squared": round(r * r, 3),
+                "direction": "Positive" if r >= 0 else "Negative",
+                "strength": strength,
+            })
+        results.sort(key=lambda x: abs(x["correlation_r"]), reverse=True)
+        return results
+
     # ------------------------------------------------------------------
     # 1. Ask Your Data (Grounded Natural-Language Q&A)
     # ------------------------------------------------------------------
@@ -119,27 +169,94 @@ class AIService:
         num_cols = [c for c in raw_df.columns if pd.api.types.is_numeric_dtype(raw_df[c])]
         cat_cols = [c for c in raw_df.columns if not pd.api.types.is_numeric_dtype(raw_df[c]) and raw_df[c].nunique() <= 25]
 
-        # Apply explicit entity/category filters mentioned in the question (e.g. "from cohort B", "in Europe", "WH-East")
+        # Apply explicit entity/category filters mentioned in the question (e.g. "from cohort B", "in Hyderabad")
         df, applied_filters = self._extract_question_filters(raw_df, question, cat_cols)
         if df.empty:
             df = raw_df
             applied_filters = {}
 
+        # Optional numeric threshold extraction (e.g. "Area > 2000", "Price above 10000000", "Bedrooms >= 3")
+        for col in num_cols:
+            c_esc = re.escape(col.lower().replace("_", " "))
+            m_gt = re.search(rf"(?:{c_esc}|{re.escape(col.lower())})\s*(?:>=|>|above|greater than|more than|over)\s*(\d+(?:\.\d+)?)", q_lower)
+            m_lt = re.search(rf"(?:{c_esc}|{re.escape(col.lower())})\s*(?:<=|<|below|less than|under)\s*(\d+(?:\.\d+)?)", q_lower)
+            if m_gt:
+                val = float(m_gt.group(1))
+                sub = df[pd.to_numeric(df[col], errors="coerce") >= val]
+                if not sub.empty:
+                    df = sub
+                    applied_filters[col] = f">= {val}"
+            elif m_lt:
+                val = float(m_lt.group(1))
+                sub = df[pd.to_numeric(df[col], errors="coerce") <= val]
+                if not sub.empty:
+                    df = sub
+                    applied_filters[col] = f"<= {val}"
+
         facts: Dict[str, Any] = {
             "total_rows_in_dataset": int(len(raw_df)),
             "matching_rows": int(len(df)),
             "applied_filters": applied_filters,
+            "available_columns": list(raw_df.columns),
             "sector": sector,
         }
         evidence_rows: List[Dict[str, Any]] = []
         rule_answer_parts: List[str] = []
 
         if applied_filters:
-            filter_desc = ", ".join(f"{k.replace('_', ' ')} = {v}" for k, v in applied_filters.items())
+            filter_desc = ", ".join(f"{k.replace('_', ' ')} {v if str(v).startswith(('>=', '<=')) else '= ' + str(v)}" for k, v in applied_filters.items())
             rule_answer_parts.append(f"Filtered to {filter_desc} ({len(df)} of {len(raw_df)} records):")
 
+        # 0) Correlation / Regression / Feature Impact intent
+        if any(w in q_lower for w in ["correlat", "affect", "impact", "relationship", "feature", "driver", "regress", "predict", "influence", "depend"]):
+            target_col = self._resolve_target_numeric_col(q_lower, num_cols) if hasattr(self, "_resolve_target_numeric_col") else self._resolve_numeric_col(q_lower, num_cols)
+            if target_col and len(num_cols) >= 2:
+                corrs = self.compute_correlations(df, target_col, num_cols)
+                facts["target_column"] = target_col
+                facts["correlations"] = corrs
+                evidence_rows = corrs
+
+                # Check if user mentioned column-like CamelCase/snake_case names missing from this dataset
+                mentioned_identifiers = re.findall(r"\b[A-Z][a-zA-Z0-9_]{3,}\b", question)
+                lower_cols = {c.lower() for c in raw_df.columns}
+                missing_mentions = [m for m in mentioned_identifiers if m.lower() not in lower_cols]
+
+                if corrs:
+                    top = corrs[0]
+                    corr_summary = ", ".join(
+                        f"{c['feature']} (r={c['correlation_r']:+.3f}, {c['strength']} {c['direction']})"
+                        for c in corrs[:4]
+                    )
+                    msg = (
+                        f"Strongest linear correlation with {target_col} across {len(df)} records is "
+                        f"{top['feature']} (r = {top['correlation_r']:+.3f}, R² = {top['r_squared']:.3f}, {top['strength']} {top['direction']}). "
+                        f"Full ranking: {corr_summary}."
+                    )
+                    if cat_cols:
+                        best_cat = next((c for c in cat_cols if not any(x in c.lower() for x in ("id", "name", "email"))), None)
+                        if best_cat:
+                            grp = df.groupby(best_cat)[target_col].mean().sort_values(ascending=False)
+                            if len(grp) >= 2:
+                                msg += f" Across {best_cat}, average {target_col} ranges from {round(float(grp.iloc[-1]), 2)} ({grp.index[-1]}) to {round(float(grp.iloc[0]), 2)} ({grp.index[0]})."
+                    if missing_mentions:
+                        msg += f" Note: {', '.join(missing_mentions)} not found in dataset columns ({', '.join(raw_df.columns)})."
+                    rule_answer_parts.append(msg)
+
+        # 0b) Outlier / Anomaly intent
+        elif any(w in q_lower for w in ["outlier", "anomal", "unusual", "extreme", "suspicious", "spike"]):
+            anom = self.detect_anomalies({**dataset, "rows_json": df.to_dict(orient="records")})
+            anomalies = anom.get("anomalies", [])
+            facts["anomalies_count"] = len(anomalies)
+            evidence_rows = anomalies
+            if anomalies:
+                rule_answer_parts.append(
+                    f"Detected {len(anomalies)} statistical anomalies (|Z| >= 2.0): {anomalies[0]['description']}"
+                )
+            else:
+                rule_answer_parts.append("No extreme statistical outliers (|Z| >= 2.0) were detected in this slice.")
+
         # 1) Risk / Breach / Overbudget / Stockout intents
-        if any(w in q_lower for w in ["at risk", "at-risk", "struggling", "intervention", "failing", "low attendance", "drop", "stockout", "reorder", "critical", "overbudget", "variance", "breach", "missed sla", "escalat"]):
+        elif any(w in q_lower for w in ["at risk", "at-risk", "struggling", "intervention", "failing", "low attendance", "drop", "stockout", "reorder", "critical", "overbudget", "variance", "breach", "missed sla", "escalat"]):
             if "risk_status" in df.columns:
                 sub = df[df["risk_status"].isin(["At Risk", "Watchlist"])].sort_values(
                     by="internship_readiness_score" if "internship_readiness_score" in df.columns else num_cols[0]
@@ -173,16 +290,9 @@ class AIService:
                 rule_answer_parts.append(f"Found {len(sub)} tickets that breached their SLA target ({round(len(sub)/max(1,len(df))*100,1)}% breach rate).")
 
         # 2) Top / Lowest / Ranking intents
-        elif any(w in q_lower for w in ["top", "best", "highest", "internship ready", "ready", "leaders", "performers", "lowest", "worst", "slowest", "longest", "most"]):
-            ascending = any(w in q_lower for w in ["lowest", "worst", "minimum", "least", "smallest"])
-            target_col = next((c for c in num_cols if c.replace("_", " ") in q_lower or c.replace("_usd", "").replace("_pct", "").replace("_score", "").replace("_", " ") in q_lower), None)
-            if not target_col:
-                for cand in ["internship_readiness_score", "revenue_usd", "csat_score", "variance_pct", "actual_spend_usd", "stock_on_hand", "defect_rate_pct", "resolution_hours"]:
-                    if cand in df.columns:
-                        target_col = cand
-                        break
-                if not target_col and num_cols:
-                    target_col = num_cols[0]
+        elif any(w in q_lower for w in ["top", "best", "highest", "internship ready", "ready", "leaders", "performers", "lowest", "worst", "slowest", "longest", "most", "expensive", "cheapest", "largest", "smallest"]):
+            ascending = any(w in q_lower for w in ["lowest", "worst", "minimum", "least", "smallest", "cheapest"])
+            target_col = self._resolve_numeric_col(q_lower, num_cols)
 
             if target_col:
                 top_df = df.sort_values(by=target_col, ascending=ascending).head(10)
@@ -191,7 +301,7 @@ class AIService:
                 facts["top_value"] = round(float(top_df[target_col].iloc[0]), 2)
                 facts["mean_value"] = round(float(df[target_col].mean()), 2)
                 evidence_rows = top_df.to_dict(orient="records")
-                name_col = next((c for c in ["full_name", "item_name", "sales_rep", "department", "ticket_id", "sku_id"] if c in df.columns), df.columns[0])
+                name_col = next((c for c in ["full_name", "item_name", "sales_rep", "department", "ticket_id", "sku_id", "location", "Location"] if c in df.columns), df.columns[0])
                 top_list = ", ".join(f"{r[name_col]} ({r[target_col]})" for r in evidence_rows[:5])
                 label = "Lowest" if ascending else "Top"
                 rule_answer_parts.append(
@@ -213,7 +323,7 @@ class AIService:
                 )
 
         # 4) Group-by / Comparison intent
-        elif any(w in q_lower for w in ["compare", "cohort", "track", "region", "department", "warehouse", "supplier", "category", "product", "team", "priority", "group", "by "]):
+        elif any(w in q_lower for w in ["compare", "cohort", "track", "region", "department", "warehouse", "supplier", "category", "product", "team", "priority", "location", "city", "across", "per ", "each ", "group", "by "]):
             grp_col = next((c for c in cat_cols if c.lower() in q_lower or c.replace("_", " ").lower() in q_lower), None)
             if not grp_col and cat_cols:
                 preferred = [c for c in cat_cols if not any(x in c.lower() for x in ["id", "name", "email", "feedback"])]
@@ -230,11 +340,12 @@ class AIService:
                 )
 
         # 5) Statistical summary / totals intent
-        elif any(w in q_lower for w in ["average", "mean", "sum", "total", "how many", "count", "summary", "overview"]):
+        elif any(w in q_lower for w in ["average", "mean", "sum", "total", "how many", "count", "summary", "overview", "describe", "stats", "distribution"]):
             stats = {}
             for col in num_cols[:6]:
                 stats[col] = {
                     "mean": round(float(df[col].mean()), 2),
+                    "median": round(float(df[col].median()), 2),
                     "sum": round(float(df[col].sum()), 2),
                     "min": round(float(df[col].min()), 2),
                     "max": round(float(df[col].max()), 2),
@@ -254,6 +365,16 @@ class AIService:
                 facts[col] = {"mean": round(float(df[col].mean()), 2), "min": round(float(df[col].min()), 2), "max": round(float(df[col].max()), 2)}
                 evidence_rows = df.sort_values(col, ascending=False).head(8).to_dict(orient="records")
                 rule_answer_parts.append(f"For {col.replace('_',' ')}: mean is {facts[col]['mean']}, min {facts[col]['min']}, max {facts[col]['max']}.")
+            elif len(num_cols) >= 2:
+                # Provide rich statistical + correlation snapshot rather than generic row count
+                target = num_cols[-1]
+                corrs = self.compute_correlations(df, target, num_cols)
+                stats_str = "; ".join(f"{c}: mean {round(float(df[c].mean()), 2)}" for c in num_cols[:4])
+                msg = f"Analyzed {len(df)} records ({stats_str})."
+                if corrs:
+                    msg += f" Top linear driver of {target}: {corrs[0]['feature']} (r = {corrs[0]['correlation_r']:+.3f})."
+                evidence_rows = df.head(10).to_dict(orient="records")
+                rule_answer_parts.append(msg)
             else:
                 evidence_rows = df.head(8).to_dict(orient="records")
                 rule_answer_parts.append(" ".join(analytics.get("highlights", ["Dataset analyzed successfully."])))
@@ -272,6 +393,89 @@ class AIService:
             "evidence_rows": evidence_rows[:12],
             "computed_facts": facts,
             **self._engine_meta(bool(llm_text)),
+        }
+
+    def generate_narrative_sections(
+        self,
+        dataset: Dict[str, Any],
+        df: pd.DataFrame,
+        summary_stats: Dict[str, Any],
+        grouped_summary: List[Dict[str, Any]],
+        anomalies: List[Dict[str, Any]],
+        recommendations: List[Dict[str, Any]],
+        title: str,
+        report_type: str,
+        group_by: Optional[str] = None,
+        focus_question: Optional[str] = None,
+    ) -> Dict[str, str]:
+        """Produce rich, decision-ready written prose paragraphs for PDF reports & previews."""
+        row_count = int(len(df))
+        sector = dataset.get("sector", "general")
+        q_score = dataset.get("data_quality_score", 100.0)
+        num_cols = [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c])] if not df.empty else []
+
+        overview = (
+            f"This {report_type} report ('{title}') analyzes {row_count} verified records from '{dataset.get('name', 'Workspace')}' "
+            f"({sector.title()} sector) with a profiled Data Quality Score of {q_score}%. "
+        )
+        if summary_stats:
+            metric_phrases = [
+                f"{k.replace('_', ' ')} averages {v['mean']} (median {v['median']}, spread {v['min']} to {v['max']})"
+                for k, v in list(summary_stats.items())[:3]
+            ]
+            overview += "Across the selected metrics, " + "; ".join(metric_phrases) + "."
+
+        # Correlation / Feature Drivers prose (highly valuable for regression, student ML projects & business drivers)
+        drivers_text = ""
+        if not df.empty and len(num_cols) >= 2:
+            target = num_cols[-1]
+            corrs = self.compute_correlations(df, target, num_cols)
+            if corrs:
+                top = corrs[0]
+                second = corrs[1] if len(corrs) > 1 else None
+                drivers_text = (
+                    f"Statistical correlation analysis against {target.replace('_', ' ')} identifies "
+                    f"{top['feature'].replace('_', ' ')} as the primary linear driver (Pearson r = {top['correlation_r']:+.3f}, "
+                    f"R² = {top['r_squared']:.3f}, {top['strength']} {top['direction']}). "
+                )
+                if second:
+                    drivers_text += (
+                        f"The secondary factor is {second['feature'].replace('_', ' ')} "
+                        f"(r = {second['correlation_r']:+.3f}, {second['strength']} {second['direction']})."
+                    )
+
+        # Segment comparison prose
+        segment_text = ""
+        if grouped_summary and group_by:
+            metric_keys = [k for k in grouped_summary[0].keys() if k not in (group_by, "record_count")]
+            if metric_keys:
+                pm = metric_keys[0]
+                top_g = grouped_summary[0]
+                low_g = grouped_summary[-1]
+                segment_text = (
+                    f"Segmenting performance by {group_by.replace('_', ' ')} across {len(grouped_summary)} groups reveals clear separation: "
+                    f"'{top_g[group_by]}' leads with an average {pm.replace('_', ' ')} of {top_g[pm]} ({top_g.get('record_count', '')} records), "
+                    f"whereas '{low_g[group_by]}' trails at {low_g[pm]}."
+                )
+
+        # Question-focused narrative if user supplied a specific question or notes
+        question_text = ""
+        if focus_question and focus_question.strip():
+            ans = self.ask_your_data({**dataset, "rows_json": df.to_dict(orient="records")}, focus_question.strip())
+            question_text = f"Targeted Analysis for '{focus_question.strip()}': {ans.get('answer', '')}"
+
+        risk_text = (
+            f"Diagnostic screening detected {len(anomalies)} statistical anomaly/anomalies (|Z| >= 2.0) "
+            f"and generated {len(recommendations)} prioritized action item(s). "
+            + (recommendations[0]["title"] + " — " + recommendations[0]["rationale"] if recommendations else "")
+        )
+
+        return {
+            "overview_prose": overview,
+            "drivers_prose": drivers_text,
+            "segment_prose": segment_text,
+            "question_prose": question_text,
+            "risk_prose": risk_text,
         }
 
     # ------------------------------------------------------------------
