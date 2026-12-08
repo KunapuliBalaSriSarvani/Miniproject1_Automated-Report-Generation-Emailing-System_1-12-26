@@ -87,7 +87,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <div className="min-w-0">
             <div className="text-sm font-bold tracking-tight text-navy">ReportFlow</div>
-            <div className="text-[11px] text-slate-500 truncate">{organization?.name || 'Enterprise Reporting'}</div>
+            <div className="text-[11px] text-slate-500 truncate">
+              {organization?.name && !organization.name.toLowerCase().includes('ai academy')
+                ? organization.name
+                : 'Automated Reporting & ML'}
+            </div>
           </div>
         </div>
         {navContent}

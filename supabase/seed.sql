@@ -9,7 +9,7 @@
 INSERT INTO public.organizations (id, name, slug, industry, settings)
 VALUES (
     '11111111-1111-1111-1111-111111111111',
-    'AI Academy & Enterprise Ops',
+    'Enterprise Analytics & Ops',
     'ai-academy-ops',
     'education',
     '{"brand_name": "ReportFlow", "default_sender": "reports@reportflow.app", "timezone": "Asia/Kolkata"}'::jsonb

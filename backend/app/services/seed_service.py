@@ -63,7 +63,7 @@ def ensure_initial_seed() -> None:
             "organizations",
             {
                 "id": DEMO_ORG_ID,
-                "name": "AI Academy & Enterprise Ops",
+                "name": "Enterprise Analytics & Ops",
                 "slug": "ai-academy-ops",
                 "industry": "education",
                 "settings": {
@@ -73,6 +73,8 @@ def ensure_initial_seed() -> None:
                 },
             },
         )
+    elif org.get("name") == "AI Academy & Enterprise Ops":
+        db.update_by_id("organizations", DEMO_ORG_ID, {"name": "Enterprise Analytics & Ops"})
 
     # 2. Demo user (works in both Local SQLite and Supabase Auth modes)
     existing_user = db.select_one("user_profiles", {"email": "demo@reportflow.app"})
