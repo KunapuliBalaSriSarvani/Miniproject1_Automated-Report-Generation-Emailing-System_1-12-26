@@ -200,7 +200,7 @@ export function LoginPage() {
       <div className="min-h-screen flex flex-col lg:flex-row">
         {/* Left Warm Editorial Stone Panel */}
         <div
-          className="lg:w-[55%] text-[#111827] p-8 sm:p-12 lg:p-14 flex flex-col justify-between relative border-b lg:border-b-0 lg:border-r border-[#E6E0D4]"
+          className="lg:w-[55%] text-[#111827] p-6 sm:p-8 lg:px-10 lg:py-7 flex flex-col justify-between relative border-b lg:border-b-0 lg:border-r border-[#E6E0D4]"
           style={{
             background:
               'radial-gradient(circle at 72% 38%, rgba(15, 118, 110, 0.09) 0%, rgba(244, 240, 232, 0) 62%), linear-gradient(155deg, #F6F3EC 0%, #ECE6DA 100%)',
@@ -229,23 +229,23 @@ export function LoginPage() {
           </div>
 
           {/* Interactive 3D Prism Viewport + Editorial Headline */}
-          <div className="relative z-10 my-10 grid grid-cols-1 xl:grid-cols-12 gap-6 items-center">
-            <div className="xl:col-span-7 bg-[#F3EFE6]/75 backdrop-blur-[2px] rounded-2xl p-2 sm:p-3">
-              <p className="text-xs uppercase tracking-[0.2em] text-[#0F766E] font-semibold mb-3">
+          <div className="relative z-10 my-5 grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+            <div className="md:col-span-7 bg-[#F3EFE6]/75 backdrop-blur-[2px] rounded-2xl p-2 sm:p-2.5">
+              <p className="text-xs uppercase tracking-[0.2em] text-[#0F766E] font-semibold mb-2">
                 Intelligence on Autopilot
               </p>
-              <h1 className="text-4xl sm:text-5xl font-bold tracking-tight leading-[1.08] text-[#111827]">
+              <h1 className="text-3xl sm:text-4xl xl:text-[42px] font-bold tracking-tight leading-[1.08] text-[#111827]">
                 Automated reports for teams that move fast.
               </h1>
-              <p className="text-slate-700 mt-4 text-base leading-relaxed">
+              <p className="text-slate-700 mt-3 text-sm sm:text-base leading-relaxed">
                 Turn any raw spreadsheet into narrative-rich PDF, Microsoft Word (.docx), Excel, and CSV reports powered
                 by Scikit-Learn AutoML, PCA clustering, and scheduled email dispatch.
               </p>
             </div>
-            <div className="xl:col-span-5 flex flex-col items-center justify-center">
-              <div className="w-[260px] h-[260px] sm:w-[290px] sm:h-[290px] rounded-3xl bg-white/45 border border-[#DED7C8] shadow-sm flex items-center justify-center relative">
+            <div className="md:col-span-5 flex flex-col items-center justify-center">
+              <div className="w-[210px] h-[210px] xl:w-[245px] xl:h-[245px] rounded-3xl bg-white/45 border border-[#DED7C8] shadow-sm flex items-center justify-center relative">
                 <RotatingPrismCanvas stage={heroStage} scrollProgress={heroStage * 0.25} className="w-full h-full" />
-                <span className="absolute bottom-3 px-2.5 py-0.5 rounded-full bg-white/90 border border-[#DED7C8] text-[10px] font-semibold text-[#0F766E]">
+                <span className="absolute bottom-2.5 px-2.5 py-0.5 rounded-full bg-white/90 border border-[#DED7C8] text-[10px] font-semibold text-[#0F766E]">
                   {HERO_STAGES[heroStage]?.tag}
                 </span>
               </div>
@@ -253,7 +253,7 @@ export function LoginPage() {
           </div>
 
           {/* Interactive 4-Stage Story Selector */}
-          <div className="relative z-10 space-y-2.5 mb-8">
+          <div className="relative z-10 space-y-2 mb-5">
             {HERO_STAGES.map((st) => {
               const Icon = st.icon;
               const isActive = heroStage === st.id;
@@ -263,7 +263,7 @@ export function LoginPage() {
                   type="button"
                   onClick={() => setHeroStage(st.id)}
                   onMouseEnter={() => setHeroStage(st.id)}
-                  className={`w-full text-left p-3.5 rounded-xl border transition-all flex items-start gap-3 ${
+                  className={`w-full text-left p-2.5 rounded-xl border transition-all flex items-start gap-3 ${
                     isActive
                       ? 'bg-white/95 border-[#0F766E] shadow-sm'
                       : 'bg-white/45 border-[#DED7C8] hover:bg-white/75'
@@ -304,9 +304,9 @@ export function LoginPage() {
           </div>
         </div>
 
-        {/* Right Sign-In Card */}
-        <div className="flex-1 flex items-center justify-center p-6 sm:p-10 lg:p-12 bg-[#FAF9F6]">
-          <Card className="w-full max-w-md p-6 sm:p-8 rf-fade-slide border-[#E6E0D4]">
+        {/* Right Sticky Sign-In Card (Always Visible Above the Fold) */}
+        <div className="flex-1 flex items-start lg:items-center justify-center p-6 sm:p-8 lg:px-10 lg:py-6 lg:sticky lg:top-0 lg:h-screen bg-[#FAF9F6]">
+          <Card className="w-full max-w-md p-6 sm:p-7 rf-fade-slide border-[#E6E0D4]">
             <div className="mb-6">
               <h2 className="text-xl font-bold text-[#111827]">
                 {mode === 'login' ? 'Sign in to your workspace' : 'Create organization account'}
