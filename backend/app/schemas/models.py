@@ -32,7 +32,7 @@ class ReportGenerateRequest(BaseModel):
     dataset_id: str
     title: str = Field(min_length=2, max_length=160)
     report_type: str = Field(default="performance")
-    format: Literal["pdf", "excel", "csv"] = "pdf"
+    format: Literal["pdf", "docx", "excel", "csv"] = "pdf"
     template_id: Optional[str] = None
     customer_id: Optional[str] = None
     group_by: Optional[str] = None
@@ -71,7 +71,7 @@ class SendReportEmailRequest(BaseModel):
     recipients: List[EmailStr] = Field(min_length=1)
     subject: Optional[str] = None
     body: Optional[str] = None
-    format: Optional[Literal["pdf", "excel", "csv"]] = None
+    format: Optional[Literal["pdf", "docx", "excel", "csv"]] = None
 
 
 class ScheduleCreateRequest(BaseModel):
@@ -80,7 +80,7 @@ class ScheduleCreateRequest(BaseModel):
     template_id: Optional[str] = None
     report_title: str = Field(min_length=2, max_length=160)
     report_type: str = "performance"
-    format: Literal["pdf", "excel", "csv"] = "pdf"
+    format: Literal["pdf", "docx", "excel", "csv"] = "pdf"
     frequency: Literal["daily", "weekly", "monthly"]
     run_time: str = Field(default="08:00", pattern=r"^\d{2}:\d{2}$")
     day_of_week: Optional[str] = "monday"
@@ -102,7 +102,7 @@ class TemplateCreateRequest(BaseModel):
     description: Optional[str] = ""
     sector: str = "general"
     report_type: str = "executive"
-    default_format: Literal["pdf", "excel", "csv"] = "pdf"
+    default_format: Literal["pdf", "docx", "excel", "csv"] = "pdf"
     config: Dict[str, Any] = Field(default_factory=dict)
 
 
@@ -111,3 +111,19 @@ class SettingsUpdateRequest(BaseModel):
     industry: Optional[str] = None
     default_sender: Optional[str] = None
     timezone: Optional[str] = None
+
+
+class AutoMLRequest(BaseModel):
+    dataset_id: str
+    target_column: Optional[str] = None
+
+
+class WhatIfPredictRequest(BaseModel):
+    dataset_id: str
+    target_column: Optional[str] = None
+    inputs: Dict[str, Any] = Field(default_factory=dict)
+
+
+class KMeansRequest(BaseModel):
+    dataset_id: str
+    n_clusters: int = Field(default=3, ge=2, le=8)

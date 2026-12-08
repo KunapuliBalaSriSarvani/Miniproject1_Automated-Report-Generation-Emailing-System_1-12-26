@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Mail, RefreshCw, Send, Trash2 } from 'lucide-react';
 import { Badge, Button, Card, CardHeader, EmptyState, Skeleton } from '@/components/ui/Primitives';
+import { FluteCrestEmblem } from '@/components/ui/FluteCrestEmblem';
 import { DataTable, type ColumnDef } from '@/components/ui/DataTable';
 import { useToast } from '@/components/ui/ToastContext';
 import { api } from '@/lib/api';
@@ -189,7 +190,7 @@ export function EmailDeliveryPage() {
       <div>
         <h1 className="text-2xl font-bold text-navy tracking-tight">Email Delivery &amp; Retry Center</h1>
         <p className="text-sm text-slate-600 mt-1">
-          Send generated PDF/Excel/CSV reports via Gmail SMTP or Resend, monitor delivery status, and retry failed dispatches.
+          Send generated PDF/Word/Excel/CSV reports via Brevo, Gmail SMTP, or Resend, monitor delivery status, and retry or delete logs.
         </p>
       </div>
 
@@ -273,6 +274,7 @@ export function EmailDeliveryPage() {
 
           <Button type="submit" variant="primary" disabled={sending || !reportId}>
             <Send className="w-4 h-4" aria-hidden="true" />
+            <FluteCrestEmblem active={sending} className="w-4 h-4 shrink-0" />
             {sending ? 'Dispatching...' : 'Send Report Now'}
           </Button>
         </form>

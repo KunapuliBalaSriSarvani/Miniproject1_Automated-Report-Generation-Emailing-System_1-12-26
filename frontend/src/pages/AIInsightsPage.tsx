@@ -1,10 +1,35 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, BarChart2, CheckCircle2, Lightbulb, ShieldAlert } from 'lucide-react';
-import { Badge, Card, CardHeader, EmptyState, Skeleton } from '@/components/ui/Primitives';
+import {
+  AlertTriangle,
+  BarChart2,
+  BrainCircuit,
+  CheckCircle2,
+  Cpu,
+  Lightbulb,
+  ShieldAlert,
+  SlidersHorizontal,
+  Sparkles,
+} from 'lucide-react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  ResponsiveContainer,
+  Scatter,
+  ScatterChart,
+  Tooltip,
+  XAxis,
+  YAxis,
+  ZAxis,
+} from 'recharts';
+import { Badge, Button, Card, CardHeader, EmptyState, Skeleton } from '@/components/ui/Primitives';
 import { useToast } from '@/components/ui/ToastContext';
 import { api } from '@/lib/api';
 import { formatSectorLabel } from '@/lib/utils';
 import type { Dataset } from '@/types';
+
+const CLUSTER_COLORS = ['#0F766E', '#1D4ED8', '#D97706', '#059669', '#DC2626', '#475569'];
 
 export function AIInsightsPage() {
   const { toast } = useToast();
@@ -12,6 +37,18 @@ export function AIInsightsPage() {
   const [datasetId, setDatasetId] = useState('');
   const [insights, setInsights] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+
+  // AutoML, What-If & Clustering state
+  const [automl, setAutoml] = useState<any>(null);
+  const [targetCol, setTargetCol] = useState<string>('');
+  const [mlLoading, setMlLoading] = useState(false);
+
+  const [simInputs, setSimInputs] = useState<Record<string, any>>({});
+  const [simResult, setSimResult] = useState<any>(null);
+  const [simLoading, setSimLoading] = useState(false);
+
+  const [clusters, setClusters] = useState<any>(null);
+  const [kClusters, setKClusters] = useState<number>(3);
 
   useEffect(() => {
     (async () => {
@@ -28,15 +65,60 @@ export function AIInsightsPage() {
     })();
   }, []);
 
+  const runMLWorkbench = async (dsId: string, chosenTarget?: string, chosenK: number = kClusters) => {
+    setMlLoading(true);
+    try {
+      const [mlRes, clRes] = await Promise.all([
+        api.post<any>('/api/ai/automl', { dataset_id: dsId, target_column: chosenTarget || null }),
+        api.post<any>('/api/ai/clusters', { dataset_id: dsId, n_clusters: chosenK }),
+      ]);
+      setAutoml(mlRes);
+      if (mlRes?.target_column) setTargetCol(mlRes.target_column);
+      const defaults: Record<string, any> = {};
+      (mlRes?.simulator_fields || []).forEach((f: any) => {
+        defaults[f.name] = f.default;
+      });
+      setSimInputs(defaults);
+      setSimResult(null);
+      setClusters(clRes);
+    } catch {
+      // Non-fatal if a tiny dataset has too few numeric columns
+      setAutoml(null);
+      setClusters(null);
+    } finally {
+      setMlLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (!datasetId) return;
     setLoading(true);
+    setTargetCol('');
     api
       .get(`/api/ai/insights/${datasetId}`)
       .then((res) => setInsights(res))
       .catch((err) => toast(err.message, 'error'))
       .finally(() => setLoading(false));
+    runMLWorkbench(datasetId, undefined, kClusters);
   }, [datasetId]);
+
+  const handlePredict = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!datasetId) return;
+    setSimLoading(true);
+    try {
+      const res = await api.post('/api/ai/predict', {
+        dataset_id: datasetId,
+        target_column: targetCol || automl?.target_column,
+        inputs: simInputs,
+      });
+      setSimResult(res);
+    } catch (err: any) {
+      toast(err.message || 'Prediction failed', 'error');
+    } finally {
+      setSimLoading(false);
+    }
+  };
 
   const currentDs = datasets.find((d) => d.id === datasetId);
 
@@ -104,6 +186,274 @@ export function AIInsightsPage() {
               ))}
             </div>
           </Card>
+
+          {/* Predictive AutoML Studio + What-If Simulator */}
+          {automl && !automl.error && (
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+              <Card className="xl:col-span-7">
+                <CardHeader
+                  title="Scikit-Learn AutoML Studio"
+                  description={`Train/test benchmark on '${automl.target_column}' (${automl.task_type} · ${automl.train_rows} train / ${automl.test_rows} test rows)`}
+                  action={
+                    <div className="flex items-center gap-2">
+                      <select
+                        aria-label="Target Column"
+                        value={targetCol || automl.target_column}
+                        onChange={(e) => {
+                          setTargetCol(e.target.value);
+                          runMLWorkbench(datasetId, e.target.value, kClusters);
+                        }}
+                        className="h-8 px-2.5 rounded-lg border border-slate-300 text-xs bg-white"
+                      >
+                        {(automl.candidate_targets || [automl.target_column]).map((t: string) => (
+                          <option key={t} value={t}>
+                            Target: {t}
+                          </option>
+                        ))}
+                      </select>
+                      <Badge tone="emerald">{automl.best_model}</Badge>
+                    </div>
+                  }
+                />
+                <div className="p-5 space-y-5">
+                  {/* Model Leaderboard */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {(automl.model_comparison || []).map((m: any) => {
+                      const isWinner = m.model === automl.best_model;
+                      return (
+                        <div
+                          key={m.model}
+                          className={`p-3.5 rounded-xl border ${
+                            isWinner ? 'border-emerald-300 bg-emerald-50/40' : 'border-slate-200 bg-slate-50/50'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-sm font-semibold text-navy flex items-center gap-1.5">
+                              <Cpu className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
+                              {m.model}
+                            </span>
+                            {isWinner && <Badge tone="emerald">Best</Badge>}
+                          </div>
+                          <div className="grid grid-cols-3 gap-2 mt-2.5 text-xs">
+                            {m.r2 !== undefined ? (
+                              <>
+                                <div>
+                                  <div className="text-slate-500">R² Score</div>
+                                  <div className="font-semibold text-navy">{m.r2}</div>
+                                </div>
+                                <div>
+                                  <div className="text-slate-500">RMSE</div>
+                                  <div className="font-semibold text-navy">{m.rmse}</div>
+                                </div>
+                                <div>
+                                  <div className="text-slate-500">MAE</div>
+                                  <div className="font-semibold text-navy">{m.mae}</div>
+                                </div>
+                              </>
+                            ) : (
+                              <>
+                                <div>
+                                  <div className="text-slate-500">Accuracy</div>
+                                  <div className="font-semibold text-navy">{(m.accuracy * 100).toFixed(1)}%</div>
+                                </div>
+                                <div>
+                                  <div className="text-slate-500">F1 Score</div>
+                                  <div className="font-semibold text-navy">{(m.f1 * 100).toFixed(1)}%</div>
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Feature Importance Chart */}
+                  {automl.feature_importances?.length > 0 && (
+                    <div>
+                      <div className="text-xs font-semibold text-slate-700 mb-2">
+                        Random Forest Feature Importance (%)
+                      </div>
+                      <div className="h-52">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart
+                            data={automl.feature_importances.slice(0, 7)}
+                            layout="vertical"
+                            margin={{ top: 4, right: 20, left: 20, bottom: 4 }}
+                          >
+                            <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                            <XAxis type="number" tick={{ fontSize: 11, fill: '#475569' }} unit="%" />
+                            <YAxis
+                              type="category"
+                              dataKey="feature"
+                              width={120}
+                              tick={{ fontSize: 11, fill: '#0F172A' }}
+                            />
+                            <Tooltip formatter={(val: any) => [`${val}%`, 'Importance']} />
+                            <Bar dataKey="importance_pct" fill="#0F766E" radius={[0, 4, 4, 0]} />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </Card>
+
+              {/* Live What-If Predictor */}
+              <Card className="xl:col-span-5">
+                <CardHeader
+                  title="Interactive What-If Simulator"
+                  description={`Predict '${automl.target_column}' for custom inputs using ${automl.best_model}`}
+                  action={<SlidersHorizontal className="w-4 h-4 text-accent" aria-hidden="true" />}
+                />
+                <form onSubmit={handlePredict} className="p-5 space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[270px] overflow-y-auto pr-1">
+                    {(automl.simulator_fields || []).map((field: any) => (
+                      <div key={field.name}>
+                        <label
+                          htmlFor={`sim-${field.name}`}
+                          className="block text-[11px] font-medium text-slate-700 mb-1 truncate"
+                        >
+                          {field.name.replace(/_/g, ' ')}
+                        </label>
+                        {field.type === 'categorical' ? (
+                          <select
+                            id={`sim-${field.name}`}
+                            value={simInputs[field.name] ?? field.default}
+                            onChange={(e) => setSimInputs((p) => ({ ...p, [field.name]: e.target.value }))}
+                            className="w-full h-8 px-2.5 rounded-lg border border-slate-300 text-xs bg-white"
+                          >
+                            {(field.options || []).map((opt: string) => (
+                              <option key={opt} value={opt}>
+                                {opt}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <input
+                            id={`sim-${field.name}`}
+                            type="number"
+                            step="any"
+                            value={simInputs[field.name] ?? field.default}
+                            onChange={(e) =>
+                              setSimInputs((p) => ({
+                                ...p,
+                                [field.name]: e.target.value === '' ? '' : Number(e.target.value),
+                              }))
+                            }
+                            className="w-full h-8 px-2.5 rounded-lg border border-slate-300 text-xs bg-white"
+                          />
+                        )}
+                      </div>
+                    ))}
+                  </div>
+
+                  <Button type="submit" disabled={simLoading || mlLoading} className="w-full">
+                    <Sparkles className="w-4 h-4" aria-hidden="true" />
+                    {simLoading ? 'Running ML Model...' : `Predict ${automl.target_column}`}
+                  </Button>
+
+                  {simResult && (
+                    <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/50 space-y-2">
+                      <div className="text-[11px] uppercase tracking-wider font-semibold text-emerald-800">
+                        Predicted {simResult.target_column}
+                      </div>
+                      <div className="text-2xl font-bold text-navy">{String(simResult.predicted_value)}</div>
+                      {simResult.probabilities && (
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          {Object.entries(simResult.probabilities).map(([cls, prob]: any) => (
+                            <Badge key={cls} tone="blue">
+                              {cls}: {(Number(prob) * 100).toFixed(1)}%
+                            </Badge>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </form>
+              </Card>
+            </div>
+          )}
+
+          {/* Unsupervised K-Means + PCA 2D Segmentation */}
+          {clusters && !clusters.error && (
+            <Card>
+              <CardHeader
+                title="Unsupervised K-Means + PCA Segmentation"
+                description={`Automatic 2D Principal Component clustering across ${(clusters.features_used || []).join(', ')}`}
+                action={
+                  <div className="flex items-center gap-2">
+                    <BrainCircuit className="w-4 h-4 text-accent" aria-hidden="true" />
+                    <select
+                      aria-label="Number of Clusters"
+                      value={kClusters}
+                      onChange={(e) => {
+                        const nk = Number(e.target.value);
+                        setKClusters(nk);
+                        runMLWorkbench(datasetId, targetCol, nk);
+                      }}
+                      className="h-8 px-2.5 rounded-lg border border-slate-300 text-xs bg-white"
+                    >
+                      {[2, 3, 4, 5].map((k) => (
+                        <option key={k} value={k}>
+                          k = {k} Clusters
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                }
+              />
+              <div className="p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+                <div className="lg:col-span-7 h-64">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <ScatterChart margin={{ top: 10, right: 16, bottom: 10, left: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                      <XAxis type="number" dataKey="pca_x" name="PCA-1" tick={{ fontSize: 11, fill: '#475569' }} />
+                      <YAxis type="number" dataKey="pca_y" name="PCA-2" tick={{ fontSize: 11, fill: '#475569' }} />
+                      <ZAxis range={[45, 45]} />
+                      <Tooltip
+                        cursor={{ strokeDasharray: '3 3' }}
+                        formatter={(val: any, name: any) => [val, name]}
+                        labelFormatter={(_: any, payload: any) =>
+                          payload?.[0]?.payload?.label ? `Entity: ${payload[0].payload.label}` : ''
+                        }
+                      />
+                      <Scatter name="Cluster Segments" data={clusters.points || []}>
+                        {(clusters.points || []).map((pt: any, idx: number) => (
+                          <Cell key={idx} fill={CLUSTER_COLORS[pt.cluster % CLUSTER_COLORS.length]} />
+                        ))}
+                      </Scatter>
+                    </ScatterChart>
+                  </ResponsiveContainer>
+                </div>
+                <div className="lg:col-span-5 space-y-2.5">
+                  {(clusters.clusters || []).map((c: any) => (
+                    <div key={c.cluster_id} className="p-3 rounded-xl border border-slate-200 bg-slate-50/60">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full inline-block"
+                            style={{ backgroundColor: CLUSTER_COLORS[c.cluster_id % CLUSTER_COLORS.length] }}
+                          />
+                          <span className="text-sm font-semibold text-navy">{c.label}</span>
+                        </div>
+                        <Badge tone="neutral">{c.size} rows ({c.share_pct}%)</Badge>
+                      </div>
+                      <div className="text-xs text-slate-600 mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5">
+                        {Object.entries(c.profile || {})
+                          .slice(0, 3)
+                          .map(([k, v]: any) => (
+                            <span key={k}>
+                              {k.replace(/_/g, ' ')}: <strong className="text-navy">{v}</strong>
+                            </span>
+                          ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </Card>
+          )}
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Anomaly Detection */}

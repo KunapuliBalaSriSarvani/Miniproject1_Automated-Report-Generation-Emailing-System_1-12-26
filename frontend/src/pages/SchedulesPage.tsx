@@ -15,7 +15,7 @@ export function SchedulesPage() {
   const [name, setName] = useState('');
   const [datasetId, setDatasetId] = useState('');
   const [reportTitle, setReportTitle] = useState('');
-  const [format, setFormat] = useState<'pdf' | 'excel' | 'csv'>('pdf');
+  const [format, setFormat] = useState<'pdf' | 'docx' | 'excel' | 'csv'>('pdf');
   const [frequency, setFrequency] = useState<'daily' | 'weekly' | 'monthly'>('weekly');
   const [runTime, setRunTime] = useState('08:30');
   const [dayOfWeek, setDayOfWeek] = useState('monday');
@@ -242,6 +242,7 @@ export function SchedulesPage() {
                 className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm bg-white"
               >
                 <option value="pdf">PDF</option>
+                <option value="docx">Word (.docx)</option>
                 <option value="excel">Excel (.xlsx)</option>
                 <option value="csv">CSV</option>
               </select>

@@ -8,11 +8,17 @@ import io
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 
+from docx import Document as DocxDocument
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.oxml import OxmlElement, parse_xml
+from docx.oxml.ns import nsdecls, qn
+from docx.shared import Inches as DocxInches, Pt as DocxPt, RGBColor as DocxRGB
 import openpyxl
 from openpyxl.chart import BarChart as ExcelBarChart, Reference
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 import pandas as pd
+from PIL import Image, ImageDraw
 from reportlab.graphics.charts.barcharts import VerticalBarChart
 from reportlab.graphics.shapes import Drawing
 from reportlab.lib import colors
@@ -436,10 +442,247 @@ class FormatterService:
         doc.build(elements, onFirstPage=self._draw_footer, onLaterPages=self._draw_footer)
         return buf.getvalue()
 
+    @staticmethod
+    def _set_docx_cell_bg(cell: Any, hex_color: str) -> None:
+        shading = parse_xml(f'<w:shd {nsdecls("w")} w:fill="{hex_color}"/>')
+        cell._tc.get_or_add_tcPr().append(shading)
+
+    @staticmethod
+    def _set_docx_cell_margins(cell: Any, top: int = 80, bottom: int = 80, left: int = 120, right: int = 120) -> None:
+        tcPr = cell._tc.get_or_add_tcPr()
+        tcMar = OxmlElement("w:tcMar")
+        for m, val in (("top", top), ("bottom", bottom), ("left", left), ("right", right)):
+            node = OxmlElement(f"w:{m}")
+            node.set(qn("w:w"), str(val))
+            node.set(qn("w:type"), "dxa")
+            tcMar.append(node)
+        tcPr.append(tcMar)
+
+    def _build_docx_chart_png(self, report: Dict[str, Any], rows: List[Dict[str, Any]]) -> bytes | None:
+        """Render a crisp 2x resolution executive bar chart PNG for Word embedding."""
+        calc = report.get("calculated_metrics") or {}
+        grouped = calc.get("grouped_summary") or []
+        labels: List[str] = []
+        values: List[float] = []
+        metric_name = "Metric"
+
+        if grouped:
+            keys = [k for k in grouped[0].keys() if k != "group" and isinstance(grouped[0][k], (int, float))]
+            metric_name = keys[0].replace("_", " ").title() if keys else "Count"
+            for item in grouped[:7]:
+                labels.append(str(item.get("group", ""))[:14])
+                values.append(float(item.get(keys[0], 0)) if keys else 0.0)
+        elif rows:
+            df = pd.DataFrame(rows)
+            num_cols = [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c])]
+            if num_cols:
+                metric_name = "Mean across numeric metrics"
+                for c in num_cols[:6]:
+                    labels.append(c.replace("_", " ").title()[:14])
+                    values.append(round(float(df[c].mean()), 2))
+
+        if not values or max(abs(v) for v in values) == 0:
+            return None
+
+        w, h = 920, 380
+        img = Image.new("RGB", (w, h), (250, 249, 246))
+        draw = ImageDraw.Draw(img)
+
+        # Title + plot box
+        draw.text((36, 18), f"{metric_name} Overview", fill=(15, 23, 42))
+        px0, py0, px1, py1 = 64, 52, w - 36, h - 68
+        draw.rectangle([px0, py0, px1, py1], fill=(255, 255, 255), outline=(226, 232, 240), width=2)
+
+        max_v = max(max(values), 1e-6) * 1.15
+        for g in range(5):
+            gy = int(py1 - (py1 - py0) * (g / 4.0))
+            draw.line([(px0, gy), (px1, gy)], fill=(241, 245, 249), width=1)
+            tick = round(max_v * (g / 4.0), 1)
+            draw.text((10, gy - 6), str(tick), fill=(100, 116, 139))
+
+        n = len(values)
+        slot_w = (px1 - px0 - 24) / max(1, n)
+        bar_w = min(64, max(22, int(slot_w * 0.56)))
+        palette = [(15, 118, 110), (29, 78, 216), (5, 150, 105), (15, 23, 42), (217, 119, 6), (71, 85, 105), (3, 105, 161)]
+
+        for idx, (lbl, val) in enumerate(zip(labels, values)):
+            cx = int(px0 + 12 + slot_w * idx + slot_w / 2)
+            bh = int((max(0.0, val) / max_v) * (py1 - py0 - 16))
+            x0, x1 = int(cx - bar_w / 2), int(cx + bar_w / 2)
+            y0, y1 = py1 - bh, py1
+            draw.rectangle([x0, y0, x1, y1], fill=palette[idx % len(palette)])
+            val_txt = f"{val:,.1f}" if abs(val) < 10000 else f"{val:,.0f}"
+            draw.text((x0, max(py0 + 4, y0 - 16)), val_txt, fill=(15, 23, 42))
+            draw.text((max(px0 + 2, x0 - 6), py1 + 10), lbl, fill=(51, 65, 85))
+
+        out = io.BytesIO()
+        img.save(out, format="PNG")
+        return out.getvalue()
+
+    def format_docx(self, report: Dict[str, Any], rows: List[Dict[str, Any]]) -> bytes:
+        doc = DocxDocument()
+        for sec in doc.sections:
+            sec.top_margin = DocxInches(0.65)
+            sec.bottom_margin = DocxInches(0.65)
+            sec.left_margin = DocxInches(0.7)
+            sec.right_margin = DocxInches(0.7)
+
+        normal_style = doc.styles["Normal"]
+        normal_style.font.name = "Calibri"
+        normal_style.font.size = DocxPt(10.5)
+        normal_style.font.color.rgb = DocxRGB(15, 23, 42)
+
+        # Branded header strip
+        hdr = doc.add_paragraph()
+        hdr_run = hdr.add_run("REPORTFLOW INTELLIGENCE BRIEF")
+        hdr_run.bold = True
+        hdr_run.font.size = DocxPt(9)
+        hdr_run.font.color.rgb = DocxRGB(15, 118, 110)
+
+        title_p = doc.add_paragraph()
+        title_p.paragraph_format.space_before = DocxPt(2)
+        title_p.paragraph_format.space_after = DocxPt(4)
+        tr = title_p.add_run(report.get("title", "Executive Report"))
+        tr.bold = True
+        tr.font.size = DocxPt(20)
+        tr.font.color.rgb = DocxRGB(15, 23, 42)
+
+        cfg = report.get("config") or {}
+        sector_lbl = str(cfg.get("sector") or "general").replace("_", " ").title()
+        meta_p = doc.add_paragraph()
+        meta_p.paragraph_format.space_after = DocxPt(10)
+        mr = meta_p.add_run(
+            f"Type: {str(report.get('report_type', 'performance')).title()}   |   "
+            f"Domain: {sector_lbl}   |   Records: {report.get('row_count', len(rows))}   |   "
+            f"Generated: {datetime.now(timezone.utc).strftime('%d %b %Y %H:%M UTC')}"
+        )
+        mr.font.size = DocxPt(9.5)
+        mr.font.color.rgb = DocxRGB(100, 116, 139)
+
+        def add_section_heading(text: str) -> None:
+            p = doc.add_paragraph()
+            p.paragraph_format.space_before = DocxPt(12)
+            p.paragraph_format.space_after = DocxPt(4)
+            r = p.add_run(text)
+            r.bold = True
+            r.font.size = DocxPt(13)
+            r.font.color.rgb = DocxRGB(29, 78, 216)
+
+        # User Focus / Question Brief if present
+        notes_text = str(cfg.get("notes") or "").strip()
+        if notes_text:
+            add_section_heading("Report Scope & Focus Question")
+            np_p = doc.add_paragraph(notes_text)
+            np_p.paragraph_format.space_after = DocxPt(6)
+
+        # Executive Summary Narrative
+        ai_sum = report.get("ai_summary") or {}
+        if ai_sum.get("summary"):
+            add_section_heading("Executive Narrative & Summary")
+            sp = doc.add_paragraph(str(ai_sum["summary"]))
+            sp.paragraph_format.line_spacing = 1.2
+            for f in (ai_sum.get("key_findings") or [])[:6]:
+                fp = doc.add_paragraph(str(f), style="List Bullet")
+                fp.paragraph_format.space_after = DocxPt(2)
+
+        # Executive KPI Strip Table
+        calc = report.get("calculated_metrics") or {}
+        kpis = calc.get("kpis") or []
+        if kpis:
+            add_section_heading("Verified Key Performance Indicators")
+            ktbl = doc.add_table(rows=2, cols=min(4, len(kpis)))
+            ktbl.autofit = True
+            for i, kpi in enumerate(kpis[:4]):
+                c0 = ktbl.cell(0, i)
+                c1 = ktbl.cell(1, i)
+                self._set_docx_cell_bg(c0, "0F172A")
+                self._set_docx_cell_bg(c1, "F8FAFC")
+                self._set_docx_cell_margins(c0)
+                self._set_docx_cell_margins(c1)
+                p0 = c0.paragraphs[0]
+                r0 = p0.add_run(str(kpi.get("label", "")))
+                r0.bold = True
+                r0.font.size = DocxPt(9)
+                r0.font.color.rgb = DocxRGB(255, 255, 255)
+
+                p1 = c1.paragraphs[0]
+                rv = p1.add_run(f"{kpi.get('value', '')}\n")
+                rv.bold = True
+                rv.font.size = DocxPt(13)
+                rv.font.color.rgb = DocxRGB(15, 23, 42)
+                rs = p1.add_run(str(kpi.get("subtext", "")))
+                rs.font.size = DocxPt(8)
+                rs.font.color.rgb = DocxRGB(100, 116, 139)
+
+        # Visual Chart Image
+        chart_png = self._build_docx_chart_png(report, rows)
+        if chart_png:
+            add_section_heading("Visual Distribution Analysis")
+            pic_p = doc.add_paragraph()
+            pic_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            pic_p.add_run().add_picture(io.BytesIO(chart_png), width=DocxInches(6.6))
+
+        # Recommendations & Anomalies
+        recs = ai_sum.get("recommendations") or []
+        anoms = ai_sum.get("anomalies") or []
+        if recs or anoms:
+            add_section_heading("AI Recommendations & Risk Anomalies")
+            for rec in recs[:5]:
+                rp = doc.add_paragraph(style="List Bullet")
+                rr1 = rp.add_run(f"[{rec.get('priority', 'Action')}] {rec.get('title', '')}: ")
+                rr1.bold = True
+                rp.add_run(f"{rec.get('rationale', '')} (Expected impact: {rec.get('impact', 'Measurable lift')})")
+            for anom in anoms[:4]:
+                ap = doc.add_paragraph(style="List Bullet")
+                ar1 = ap.add_run(f"[Anomaly | Z={anom.get('z_score', '')}] {anom.get('entity', '')}: ")
+                ar1.bold = True
+                ar1.font.color.rgb = DocxRGB(185, 28, 28)
+                ap.add_run(str(anom.get("description", "")))
+
+        # Detailed Data Table (top 25 representative rows)
+        if rows:
+            df = pd.DataFrame(rows)
+            display_cols = self._ordered_columns(df, report)
+            add_section_heading(f"Supporting Data Records (Showing {min(len(rows), 25)} of {len(rows)})")
+            dtbl = doc.add_table(rows=1, cols=len(display_cols))
+            dtbl.autofit = True
+            hdr_cells = dtbl.rows[0].cells
+            for c_idx, col_name in enumerate(display_cols):
+                self._set_docx_cell_bg(hdr_cells[c_idx], "1D4ED8")
+                self._set_docx_cell_margins(hdr_cells[c_idx], 60, 60, 80, 80)
+                hp = hdr_cells[c_idx].paragraphs[0]
+                hr = hp.add_run(col_name.replace("_", " ").title())
+                hr.bold = True
+                hr.font.size = DocxPt(8.5)
+                hr.font.color.rgb = DocxRGB(255, 255, 255)
+
+            for r_idx, rec in enumerate(df[display_cols].head(25).to_dict(orient="records")):
+                row_cells = dtbl.add_row().cells
+                for c_idx, col_name in enumerate(display_cols):
+                    val_str = str(rec.get(col_name, ""))[:44]
+                    bg = "F8FAFC" if r_idx % 2 == 1 else "FFFFFF"
+                    if val_str in CRITICAL_STATUSES:
+                        bg = "FEE2E2"
+                    elif val_str in WARNING_STATUSES:
+                        bg = "FEF3C7"
+                    elif val_str in POSITIVE_STATUSES:
+                        bg = "D1FAE5"
+                    self._set_docx_cell_bg(row_cells[c_idx], bg)
+                    self._set_docx_cell_margins(row_cells[c_idx], 50, 50, 80, 80)
+                    cp = row_cells[c_idx].paragraphs[0]
+                    cr = cp.add_run(val_str)
+                    cr.font.size = DocxPt(8.5)
+
+        out_buf = io.BytesIO()
+        doc.save(out_buf)
+        return out_buf.getvalue()
+
     def export_report(self, report: Dict[str, Any], rows: List[Dict[str, Any]], fmt: str) -> bytes:
         fmt = fmt.lower()
         if fmt == "csv":
             return self.format_csv(rows)
         if fmt in ("excel", "xlsx"):
             return self.format_excel(report, rows)
+        if fmt in ("docx", "word"):
+            return self.format_docx(report, rows)
         return self.format_pdf(report, rows)

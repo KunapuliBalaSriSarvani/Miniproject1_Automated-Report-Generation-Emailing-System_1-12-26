@@ -38,14 +38,21 @@ const CHART_COLORS = ['#1D4ED8', '#059669', '#0F172A', '#D97706', '#64748B'];
 
 export function DashboardPage() {
   const [data, setData] = useState<any>(null);
+  const [automl, setAutoml] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
     (async () => {
       try {
-        const res = await api.get('/api/dashboard/overview');
+        const res = await api.get<any>('/api/dashboard/overview');
         setData(res);
+        if (res?.active_dataset?.id) {
+          api
+            .post('/api/ai/automl', { dataset_id: res.active_dataset.id })
+            .then((ml) => setAutoml(ml))
+            .catch(() => {});
+        }
       } catch (err: any) {
         setError(err.message || 'Failed to load dashboard');
       } finally {
@@ -379,7 +386,7 @@ export function DashboardPage() {
             <Card>
               <CardHeader
                 title="Recent Generated Reports"
-                description="Ready for PDF, Excel, CSV export and stakeholder delivery"
+                description="Ready for PDF, Word, Excel, CSV export and stakeholder delivery"
                 action={
                   <Link to="/reports" className="text-xs font-medium text-accent hover:underline flex items-center gap-1">
                     All Reports <ArrowRight className="w-3.5 h-3.5" />
@@ -405,6 +412,62 @@ export function DashboardPage() {
               </div>
             </Card>
           </div>
+
+          {/* Predictive AutoML Highlight Card */}
+          {automl && !automl.error && (
+            <Card>
+              <CardHeader
+                title={`Live AutoML Model Snapshot · Target: ${automl.target_column}`}
+                description={`Trained ${automl.best_model} (${automl.task_type}) over ${automl.train_rows + automl.test_rows} records`}
+                action={
+                  <Link to="/ai-insights" className="text-xs font-medium text-accent hover:underline flex items-center gap-1">
+                    Open What-If Simulator &amp; PCA Clusters <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                }
+              />
+              <div className="p-5 grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
+                <div className="md:col-span-5 grid grid-cols-2 gap-3">
+                  <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70">
+                    <div className="text-xs text-slate-500">Winning Algorithm</div>
+                    <div className="text-sm font-bold text-navy mt-0.5">{automl.best_model}</div>
+                    <Badge tone="emerald" className="mt-1.5">Scikit-Learn</Badge>
+                  </div>
+                  <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70">
+                    <div className="text-xs text-slate-500">
+                      {automl.best_metrics?.r2 !== undefined ? 'Test R² Score' : 'Test Accuracy'}
+                    </div>
+                    <div className="text-xl font-bold text-navy mt-0.5">
+                      {automl.best_metrics?.r2 !== undefined
+                        ? automl.best_metrics.r2
+                        : `${((automl.best_metrics?.accuracy || 0) * 100).toFixed(1)}%`}
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      {automl.best_metrics?.rmse !== undefined
+                        ? `RMSE ${automl.best_metrics.rmse}`
+                        : `F1 ${((automl.best_metrics?.f1 || 0) * 100).toFixed(1)}%`}
+                    </div>
+                  </div>
+                </div>
+                <div className="md:col-span-7 space-y-2">
+                  <div className="text-xs font-semibold text-slate-700">Top Predictive Feature Drivers</div>
+                  <div className="space-y-1.5">
+                    {(automl.feature_importances || []).slice(0, 4).map((f: any) => (
+                      <div key={f.feature} className="flex items-center gap-3 text-xs">
+                        <span className="w-36 truncate font-medium text-navy">{f.feature}</span>
+                        <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-accent rounded-full"
+                            style={{ width: `${Math.min(100, Math.max(4, f.importance_pct))}%` }}
+                          />
+                        </div>
+                        <span className="w-12 text-right font-mono text-slate-600">{f.importance_pct}%</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </Card>
+          )}
         </>
       )}
     </div>

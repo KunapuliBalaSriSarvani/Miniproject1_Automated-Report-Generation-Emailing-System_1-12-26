@@ -129,6 +129,7 @@ class EmailService:
                 raw_bytes = base64.b64decode(attachment_b64)
                 subtype_map = {
                     "pdf": ("application", "pdf"),
+                    "docx": ("application", "vnd.openxmlformats-officedocument.wordprocessingml.document"),
                     "excel": ("application", "vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
                     "csv": ("text", "csv"),
                 }

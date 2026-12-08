@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Download, Eye, FileText, GitCompare, Mail, Plus, Send, Trash2 } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Badge, Button, Card, CardHeader, EmptyState, Modal, Skeleton } from '@/components/ui/Primitives';
+import { FluteCrestEmblem } from '@/components/ui/FluteCrestEmblem';
 import { useToast } from '@/components/ui/ToastContext';
 import { api } from '@/lib/api';
 import { formatDateTime, formatSectorLabel } from '@/lib/utils';
@@ -46,7 +47,7 @@ export function ReportsPage() {
     loadReports();
   }, []);
 
-  const handleExport = async (rep: ReportRecord, fmt: 'pdf' | 'excel' | 'csv') => {
+  const handleExport = async (rep: ReportRecord, fmt: 'pdf' | 'docx' | 'excel' | 'csv') => {
     try {
       const ext = fmt === 'excel' ? 'xlsx' : fmt;
       const safe = rep.title.replace(/[^a-z0-9_-]+/gi, '_').slice(0, 40);
@@ -154,7 +155,7 @@ export function ReportsPage() {
         <div>
           <h1 className="text-2xl font-bold text-navy tracking-tight">Reports Library</h1>
           <p className="text-sm text-slate-600 mt-1">
-            Preview calculated reports with grouped charts, export PDF/Excel/CSV, compare periods, and email stakeholders.
+            Preview calculated reports with grouped charts, export PDF/Word/Excel/CSV, compare periods, and email stakeholders.
           </p>
         </div>
         <Link to="/report-builder">
@@ -214,6 +215,9 @@ export function ReportsPage() {
                     </Button>
                     <Button size="sm" variant="outline" onClick={() => handleExport(rep, 'pdf')}>
                       <Download className="w-3.5 h-3.5" aria-hidden="true" /> PDF
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => handleExport(rep, 'docx')}>
+                      <Download className="w-3.5 h-3.5" aria-hidden="true" /> Word
                     </Button>
                     <Button size="sm" variant="outline" onClick={() => handleExport(rep, 'excel')}>
                       <Download className="w-3.5 h-3.5" aria-hidden="true" /> Excel
@@ -573,6 +577,7 @@ export function ReportsPage() {
               Cancel
             </Button>
             <Button type="submit" variant="secondary" disabled={sending}>
+              <FluteCrestEmblem active={sending} className="w-4 h-4 shrink-0" />
               <Send className="w-4 h-4" aria-hidden="true" />
               {sending ? 'Sending...' : 'Send Report Attachment'}
             </Button>

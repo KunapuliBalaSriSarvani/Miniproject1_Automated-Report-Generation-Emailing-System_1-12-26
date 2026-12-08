@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FileSpreadsheet, Sparkles, Wand2 } from 'lucide-react';
 import { Badge, Button, Card, CardHeader } from '@/components/ui/Primitives';
+import { FluteCrestEmblem } from '@/components/ui/FluteCrestEmblem';
 import { useToast } from '@/components/ui/ToastContext';
 import { api } from '@/lib/api';
 import { buildDefaultReportTitle, getReportPresetsForDataset, type SectorReportPreset } from '@/lib/sectorPrompts';
@@ -20,7 +21,7 @@ export function ReportBuilderPage() {
   const [title, setTitle] = useState('');
   const [titleEdited, setTitleEdited] = useState(false);
   const [reportType, setReportType] = useState('performance');
-  const [format, setFormat] = useState<'pdf' | 'excel' | 'csv'>('pdf');
+  const [format, setFormat] = useState<'pdf' | 'docx' | 'excel' | 'csv'>('pdf');
   const [groupBy, setGroupBy] = useState('');
   const [selectedMetrics, setSelectedMetrics] = useState<string[]>([]);
   const [activeFilters, setActiveFilters] = useState<Record<string, any>>({});
@@ -338,6 +339,7 @@ export function ReportBuilderPage() {
                 className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm bg-white"
               >
                 <option value="pdf">PDF Document with Chart (.pdf)</option>
+                <option value="docx">Word Report with Embedded Chart (.docx)</option>
                 <option value="excel">Styled Excel Workbook with Chart (.xlsx)</option>
                 <option value="csv">CSV Data Export (.csv)</option>
               </select>
@@ -480,6 +482,7 @@ export function ReportBuilderPage() {
           <div className="pt-2 flex items-center justify-between gap-4 border-t border-slate-100">
             <Badge tone="emerald">Real Calculated Output · Charts Included</Badge>
             <Button type="submit" variant="primary" size="lg" disabled={generating}>
+              <FluteCrestEmblem active={generating} className="w-4 h-4 shrink-0" />
               <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
               {generating ? 'Generating Report...' : 'Generate Report'}
             </Button>

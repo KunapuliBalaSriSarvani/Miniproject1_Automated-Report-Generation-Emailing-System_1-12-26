@@ -73,7 +73,7 @@ def get_report(report_id: str, user=Depends(get_current_user)):
 @router.get("/{report_id}/export")
 def export_report(
     report_id: str,
-    format: Optional[str] = Query(None, pattern="^(pdf|excel|csv)$"),
+    format: Optional[str] = Query(None, pattern="^(pdf|docx|excel|csv)$"),
     user=Depends(get_current_user),
 ):
     dao = ReportDAO()
@@ -87,6 +87,7 @@ def export_report(
     ext = "xlsx" if fmt == "excel" else fmt
     media_type = {
         "pdf": "application/pdf",
+        "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "excel": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "csv": "text/csv",
     }[fmt]

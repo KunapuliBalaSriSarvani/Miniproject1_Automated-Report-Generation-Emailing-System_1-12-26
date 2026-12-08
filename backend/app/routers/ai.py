@@ -3,8 +3,16 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from app.core.security import get_current_user
 from app.dao.daos import AIInsightDAO, AuditDAO, DatasetDAO, ReportDAO
-from app.schemas.models import AskDataRequest, EmailDraftRequest, NLReportBuilderRequest
+from app.schemas.models import (
+    AskDataRequest,
+    AutoMLRequest,
+    EmailDraftRequest,
+    KMeansRequest,
+    NLReportBuilderRequest,
+    WhatIfPredictRequest,
+)
 from app.services.ai_service import AIService
+from app.services.ml_service import MLService
 
 router = APIRouter(prefix="/api/ai", tags=["AI Intelligence"])
 
@@ -94,3 +102,27 @@ def draft_email(payload: EmailDraftRequest, user=Depends(get_current_user)):
 def list_ai_history(user=Depends(get_current_user)):
     items = AIInsightDAO().list_by_org(user["organization_id"], limit=50)
     return {"history": items}
+
+
+@router.post("/automl")
+def run_automl_benchmark(payload: AutoMLRequest, user=Depends(get_current_user)):
+    ds = DatasetDAO().get_by_id(payload.dataset_id, user["organization_id"])
+    if not ds:
+        raise HTTPException(status_code=404, detail="Dataset not found.")
+    return MLService().run_automl(ds, target_column=payload.target_column)
+
+
+@router.post("/predict")
+def predict_what_if(payload: WhatIfPredictRequest, user=Depends(get_current_user)):
+    ds = DatasetDAO().get_by_id(payload.dataset_id, user["organization_id"])
+    if not ds:
+        raise HTTPException(status_code=404, detail="Dataset not found.")
+    return MLService().predict_what_if(ds, target_column=payload.target_column, inputs=payload.inputs)
+
+
+@router.post("/clusters")
+def run_kmeans_clusters(payload: KMeansRequest, user=Depends(get_current_user)):
+    ds = DatasetDAO().get_by_id(payload.dataset_id, user["organization_id"])
+    if not ds:
+        raise HTTPException(status_code=404, detail="Dataset not found.")
+    return MLService().run_kmeans_segments(ds, n_clusters=payload.n_clusters)

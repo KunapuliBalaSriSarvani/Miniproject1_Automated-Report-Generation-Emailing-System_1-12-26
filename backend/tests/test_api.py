@@ -309,3 +309,105 @@ def test_house_prices_correlation_qa_and_narrative_report(client):
     assert cm["narrative_sections"]["drivers_prose"]
     assert cm["narrative_sections"]["question_prose"]
     assert client.get(f"/api/reports/{rep.json()['report']['id']}/export?format=pdf", headers=headers).status_code == 200
+
+
+def test_word_docx_export_automl_whatif_kmeans_and_composable_qa(client):
+    headers = _auth_headers(client)
+    csv_bytes = (
+        b"Age,Area,Price,Bedrooms,Location,Bathrooms\n"
+        b"5,1922,7471000,3,Vijayawada,4\n"
+        b"8,2920,19180000,4,Bengaluru,4\n"
+        b"15,2318,12780000,4,Chennai,4\n"
+        b"3,1325,6736000,3,Visakhapatnam,3\n"
+        b"2,1116,5815000,2,Hyderabad,2\n"
+        b"27,2020,10363000,3,Hyderabad,2\n"
+        b"6,1850,9200000,3,Chennai,3\n"
+        b"4,2600,16500000,4,Bengaluru,4\n"
+        b"9,1450,6950000,3,Vijayawada,2\n"
+        b"12,1700,8250000,3,Hyderabad,3\n"
+    )
+    up = client.post(
+        "/api/datasets/upload",
+        files={"file": ("unseen_real_estate.csv", io.BytesIO(csv_bytes), "text/csv")},
+        data={"name": "unseen_real_estate", "sector": "sales", "make_active": "false"},
+        headers=headers,
+    )
+    assert up.status_code == 200
+    ds_id = up.json()["dataset"]["id"]
+
+    # 1. Composable multi-clause Ask Data queries on unseen CSV
+    q1 = client.post(
+        "/api/ai/ask",
+        json={"dataset_id": ds_id, "question": "average Price by Location where Bedrooms >= 3"},
+        headers=headers,
+    )
+    assert q1.status_code == 200
+    b1 = q1.json()
+    assert b1["computed_facts"]["grouped_by"] == "Location"
+    assert b1["computed_facts"]["matching_rows"] == 9  # excludes the 1 row with Bedrooms=2
+
+    q2 = client.post(
+        "/api/ai/ask",
+        json={"dataset_id": ds_id, "question": "top 2 most expensive properties"},
+        headers=headers,
+    )
+    assert q2.status_code == 200
+    assert len(q2.json()["evidence_rows"]) == 2
+    assert q2.json()["evidence_rows"][0]["Location"] == "Bengaluru"
+
+    # 2. Scikit-Learn AutoML Benchmark + What-If Predictor
+    ml = client.post("/api/ai/automl", json={"dataset_id": ds_id, "target_column": "Price"}, headers=headers)
+    assert ml.status_code == 200
+    ml_data = ml.json()
+    assert ml_data["target_column"] == "Price"
+    assert ml_data["task_type"] == "regression"
+    assert len(ml_data["model_comparison"]) == 2
+    assert len(ml_data["feature_importances"]) > 0
+
+    pred = client.post(
+        "/api/ai/predict",
+        json={
+            "dataset_id": ds_id,
+            "target_column": "Price",
+            "inputs": {"Area": 2500, "Bedrooms": 4, "Bathrooms": 3, "Age": 5, "Location": "Bengaluru"},
+        },
+        headers=headers,
+    )
+    assert pred.status_code == 200
+    assert isinstance(pred.json()["predicted_value"], (int, float))
+    assert pred.json()["predicted_value"] > 0
+
+    # 3. Unsupervised K-Means + PCA 2D Segmentation
+    cl = client.post("/api/ai/clusters", json={"dataset_id": ds_id, "n_clusters": 3}, headers=headers)
+    assert cl.status_code == 200
+    assert len(cl.json()["clusters"]) == 3
+    assert len(cl.json()["points"]) == 10
+
+    # 4. Generate Word (.docx) Report & Export + Email Attachment
+    wrep = client.post(
+        "/api/reports/generate",
+        json={
+            "dataset_id": ds_id,
+            "title": "Unseen Real Estate Word Brief",
+            "report_type": "executive",
+            "format": "docx",
+            "group_by": "Location",
+            "notes": "Compare property prices across Bengaluru and Hyderabad.",
+        },
+        headers=headers,
+    )
+    assert wrep.status_code == 200
+    wrep_id = wrep.json()["report"]["id"]
+
+    exp = client.get(f"/api/reports/{wrep_id}/export?format=docx", headers=headers)
+    assert exp.status_code == 200
+    assert "wordprocessingml.document" in exp.headers["content-type"]
+    assert exp.content[:2] == b"PK"  # Valid .docx OpenXML archive
+
+    mail = client.post(
+        "/api/emails/send",
+        json={"report_id": wrep_id, "recipients": ["reviewer@company.com"], "format": "docx"},
+        headers=headers,
+    )
+    assert mail.status_code == 200
+    assert mail.json()["email_logs"][0]["attachment_format"] == "docx"

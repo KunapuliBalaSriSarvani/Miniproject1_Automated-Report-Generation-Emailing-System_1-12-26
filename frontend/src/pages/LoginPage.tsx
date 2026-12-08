@@ -1,10 +1,42 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BarChart3, Eye, EyeOff, Lock, Mail, ShieldCheck } from 'lucide-react';
+import { BarChart3, BrainCircuit, Eye, EyeOff, FileSpreadsheet, Lock, Mail, Send, ShieldCheck } from 'lucide-react';
 import { Button, Card } from '@/components/ui/Primitives';
 import { RotatingPrismCanvas } from '@/components/ui/RotatingPrismCanvas';
+import { FluteCrestEmblem } from '@/components/ui/FluteCrestEmblem';
 import { useToast } from '@/components/ui/ToastContext';
 import { useAuth } from '@/context/AuthContext';
+
+const PIPELINE_STAGES = [
+  {
+    id: 0,
+    tag: '01 · Schema Ingest',
+    title: 'Upload Any Raw Spreadsheet',
+    desc: 'Automatic schema detection, quality scoring & numeric/category profiling on unseen CSV or Excel files.',
+    icon: FileSpreadsheet,
+  },
+  {
+    id: 1,
+    tag: '02 · ML & Query Engine',
+    title: 'AutoML Benchmarks & Ask Data',
+    desc: 'Scikit-Learn RandomForest vs Ridge/LogisticRegression, K-Means PCA clusters, and composable Pandas NL queries.',
+    icon: BrainCircuit,
+  },
+  {
+    id: 2,
+    tag: '03 · Multi-Format Prism',
+    title: 'PDF, Word (.docx), Excel & CSV',
+    desc: 'Executive prose narratives paired with embedded charts, KPI matrices, anomalies, and styled data tables.',
+    icon: BarChart3,
+  },
+  {
+    id: 3,
+    tag: '04 · Automated Dispatch',
+    title: 'Brevo & APScheduler Delivery',
+    desc: 'Recurring daily, weekly, and monthly report generation with live delivery logs, retry, and cancellation controls.',
+    icon: Send,
+  },
+];
 
 export function LoginPage() {
   const { login, register, demoLogin } = useAuth();
@@ -20,6 +52,22 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [activeStage, setActiveStage] = useState(0);
+  const [scrollProgress, setScrollProgress] = useState(0);
+
+  useEffect(() => {
+    const onScroll = () => {
+      const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+      const prog = Math.min(1, Math.max(0, window.scrollY / maxScroll));
+      setScrollProgress(prog);
+      if (window.scrollY > 40) {
+        const computed = Math.min(3, Math.floor(prog * 3.99));
+        setActiveStage(computed);
+      }
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -63,56 +111,108 @@ export function LoginPage() {
 
   return (
     <div className="min-h-screen bg-[#FAF9F6] flex flex-col lg:flex-row">
-      {/* Left Warm Editorial Stone Panel with Continuous 60fps 3D Rotating Prism */}
+      {/* Left Warm Editorial Stone Panel with Interactive Scroll-Linked 3D Pipeline */}
       <div
-        className="lg:w-[54%] text-[#111827] p-8 sm:p-12 lg:p-16 flex flex-col justify-between relative overflow-hidden border-b lg:border-b-0 lg:border-r border-[#E6E0D4]"
+        className="lg:w-[55%] text-[#111827] p-8 sm:p-12 lg:p-14 flex flex-col justify-between relative border-b lg:border-b-0 lg:border-r border-[#E6E0D4]"
         style={{
           background:
-            'radial-gradient(circle at 72% 48%, rgba(15, 118, 110, 0.08) 0%, rgba(244, 240, 232, 0) 60%), linear-gradient(155deg, #F6F3EC 0%, #ECE6DA 100%)',
+            'radial-gradient(circle at 72% 38%, rgba(15, 118, 110, 0.09) 0%, rgba(244, 240, 232, 0) 62%), linear-gradient(155deg, #F6F3EC 0%, #ECE6DA 100%)',
         }}
       >
-        {/* Continuous 3D Rotating Geometric Prism in Background */}
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center lg:justify-end lg:pr-6">
-          <RotatingPrismCanvas className="w-[340px] h-[340px] sm:w-[440px] sm:h-[440px] opacity-90" />
-        </div>
-
         {/* Top Brand Wordmark */}
-        <div className="relative z-10 flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-[#0F766E] flex items-center justify-center shadow-sm">
-            <BarChart3 className="w-4 h-4 text-white" aria-hidden="true" />
+        <div className="relative z-10 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-[#0F766E] flex items-center justify-center shadow-sm">
+              <BarChart3 className="w-4 h-4 text-white" aria-hidden="true" />
+            </div>
+            <div>
+              <div className="text-base font-bold tracking-tight text-[#111827] flex items-center gap-1.5">
+                ReportFlow <FluteCrestEmblem className="w-4 h-4" />
+              </div>
+              <div className="text-[11px] text-slate-600">Automated Reporting &amp; ML Analytics</div>
+            </div>
           </div>
-          <div>
-            <div className="text-base font-bold tracking-tight text-[#111827]">ReportFlow</div>
-            <div className="text-[11px] text-slate-600">Automated Reporting &amp; Analytics</div>
+          <span className="hidden sm:inline-flex text-[11px] font-mono px-2.5 py-1 rounded-full bg-white/80 border border-[#DED7C8] text-[#0F766E]">
+            Scroll or select stage
+          </span>
+        </div>
+
+        {/* Interactive 3D Stage Viewport + Editorial Headline */}
+        <div className="relative z-10 my-10 grid grid-cols-1 xl:grid-cols-12 gap-6 items-center">
+          <div className="xl:col-span-7 bg-[#F3EFE6]/75 backdrop-blur-[2px] rounded-2xl p-2 sm:p-3">
+            <p className="text-xs uppercase tracking-[0.2em] text-[#0F766E] font-semibold mb-3">
+              Intelligence on Autopilot
+            </p>
+            <h1 className="text-4xl sm:text-5xl font-bold tracking-tight leading-[1.08] text-[#111827]">
+              Automated reports for teams that move fast.
+            </h1>
+            <p className="text-slate-700 mt-4 text-base leading-relaxed">
+              Turn any raw spreadsheet into narrative-rich PDF, Microsoft Word (.docx), Excel, and CSV reports powered
+              by Scikit-Learn AutoML, PCA clustering, and scheduled email dispatch.
+            </p>
+          </div>
+          <div className="xl:col-span-5 flex flex-col items-center justify-center">
+            <div className="w-[260px] h-[260px] sm:w-[300px] sm:h-[300px] rounded-3xl bg-white/45 border border-[#DED7C8] shadow-sm flex items-center justify-center relative">
+              <RotatingPrismCanvas
+                stage={activeStage}
+                scrollProgress={scrollProgress}
+                className="w-full h-full"
+              />
+              <span className="absolute bottom-3 px-2.5 py-0.5 rounded-full bg-white/90 border border-[#DED7C8] text-[10px] font-semibold text-[#0F766E]">
+                {PIPELINE_STAGES[activeStage]?.tag}
+              </span>
+            </div>
           </div>
         </div>
 
-        {/* Clean Editorial Headline (Zero Dashboard Cards or Tables) */}
-        <div className="relative z-10 my-16 lg:my-0 max-w-md bg-[#F3EFE6]/70 backdrop-blur-[2px] rounded-2xl p-2 sm:p-3">
-          <p className="text-xs uppercase tracking-[0.2em] text-[#0F766E] font-semibold mb-3">
-            Intelligence on Autopilot
-          </p>
-          <h1 className="text-4xl sm:text-5xl font-bold tracking-tight leading-[1.1] text-[#111827]">
-            Automated reports for teams that move fast.
-          </h1>
-          <p className="text-slate-700 mt-5 text-base leading-relaxed">
-            Turn raw spreadsheets into calculated PDF, Excel, and CSV reports with grounded AI insights and scheduled
-            stakeholder delivery.
-          </p>
+        {/* Interactive 4-Stage Scroll Story Cards */}
+        <div className="relative z-10 space-y-2.5 mb-8">
+          {PIPELINE_STAGES.map((st) => {
+            const Icon = st.icon;
+            const isActive = activeStage === st.id;
+            return (
+              <button
+                key={st.id}
+                type="button"
+                onClick={() => setActiveStage(st.id)}
+                onMouseEnter={() => setActiveStage(st.id)}
+                className={`w-full text-left p-3.5 rounded-xl border transition-all flex items-start gap-3 ${
+                  isActive
+                    ? 'bg-white/95 border-[#0F766E] shadow-sm'
+                    : 'bg-white/45 border-[#DED7C8] hover:bg-white/75'
+                }`}
+              >
+                <div
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                    isActive ? 'bg-[#0F766E] text-white' : 'bg-[#E6E0D4] text-[#111827]'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" aria-hidden="true" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-mono font-semibold text-[#0F766E]">{st.tag}</span>
+                    <span className="text-sm font-bold text-[#111827]">{st.title}</span>
+                  </div>
+                  <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">{st.desc}</p>
+                </div>
+              </button>
+            );
+          })}
         </div>
 
         {/* Minimal Footer */}
-        <div className="relative z-10 pt-6 border-t border-[#DED7C8] flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
+        <div className="relative z-10 pt-5 border-t border-[#DED7C8] flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
           <span className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-[#0F766E]" aria-hidden="true" />
-            <span>Verified calculations. Zero fabricated data.</span>
+            <span>Verified Pandas &amp; Scikit-Learn metrics. Zero fabricated data.</span>
           </span>
-          <span className="font-mono text-[11px] text-slate-500">FastAPI · React · Supabase</span>
+          <span className="font-mono text-[11px] text-slate-500">FastAPI · React · Scikit-Learn · Word</span>
         </div>
       </div>
 
-      {/* Right Sign-In Card */}
-      <div className="flex-1 flex items-center justify-center p-6 sm:p-10 lg:p-12 bg-[#FAF9F6]">
+      {/* Right Sticky Sign-In Card */}
+      <div className="flex-1 flex items-center justify-center p-6 sm:p-10 lg:p-12 bg-[#FAF9F6] lg:sticky lg:top-0 lg:h-screen">
         <Card className="w-full max-w-md p-6 sm:p-8 rf-fade-slide border-[#E6E0D4]">
           <div className="mb-6">
             <h2 className="text-xl font-bold text-[#111827]">

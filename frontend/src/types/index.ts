@@ -59,7 +59,7 @@ export interface ReportRecord {
   customer_id?: string;
   title: string;
   report_type: string;
-  format: 'pdf' | 'excel' | 'csv';
+  format: 'pdf' | 'docx' | 'excel' | 'csv';
   status: string;
   config: Record<string, any>;
   calculated_metrics: {
@@ -89,7 +89,7 @@ export interface ScheduleRecord {
   name: string;
   report_title: string;
   report_type: string;
-  format: 'pdf' | 'excel' | 'csv';
+  format: 'pdf' | 'docx' | 'excel' | 'csv';
   frequency: 'daily' | 'weekly' | 'monthly';
   run_time: string;
   day_of_week?: string;
@@ -124,7 +124,7 @@ export interface TemplateRecord {
   description?: string;
   sector: string;
   report_type: string;
-  default_format: 'pdf' | 'excel' | 'csv';
+  default_format: 'pdf' | 'docx' | 'excel' | 'csv';
   config: Record<string, any>;
   is_system: boolean;
   created_at: string;

@@ -16,7 +16,7 @@ export function TemplatesPage() {
   const [description, setDescription] = useState('');
   const [sector, setSector] = useState('education');
   const [reportType, setReportType] = useState('performance');
-  const [defaultFormat, setDefaultFormat] = useState<'pdf' | 'excel' | 'csv'>('pdf');
+  const [defaultFormat, setDefaultFormat] = useState<'pdf' | 'docx' | 'excel' | 'csv'>('pdf');
 
   const loadTemplates = async () => {
     setLoading(true);
@@ -118,6 +118,7 @@ export function TemplatesPage() {
               className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm bg-white"
             >
               <option value="pdf">PDF</option>
+              <option value="docx">Word (.docx)</option>
               <option value="excel">Excel</option>
               <option value="csv">CSV</option>
             </select>
