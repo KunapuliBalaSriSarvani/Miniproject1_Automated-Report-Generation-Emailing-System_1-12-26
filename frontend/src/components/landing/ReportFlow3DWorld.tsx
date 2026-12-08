@@ -25,21 +25,24 @@ function lerpColor(progress: number, out: THREE.Color) {
 }
 
 function CameraRig({ scrollRef }: { scrollRef: React.MutableRefObject<SceneScrollRef> }) {
-  const { camera } = useThree();
-  const targetPos = useRef(new THREE.Vector3(0, 0.5, 9.2));
+  const { camera, size } = useThree();
+  const targetPos = useRef(new THREE.Vector3(0, 0.45, 11.4));
 
   useFrame((state, delta) => {
     const p = scrollRef.current.progress;
     const mx = state.pointer.x;
     const my = state.pointer.y;
+    const aspect = size.width / Math.max(1, size.height);
+    // Keep all 3D orbital assets comfortably inside frame on portrait or narrow split viewports
+    const responsiveZ = aspect < 1.05 ? 11.4 / Math.max(0.74, aspect) : 11.0;
 
-    const baseZ = 9.2 - Math.sin(p * Math.PI) * 1.3 + (p > 0.8 ? (p - 0.8) * 4.5 : 0);
-    const baseX = Math.sin(p * Math.PI * 1.2) * 0.9 + mx * 0.75;
-    const baseY = 0.45 + Math.cos(p * Math.PI * 1.6) * 0.35 + my * 0.45;
+    const baseZ = responsiveZ - Math.sin(p * Math.PI) * 0.9 + (p > 0.8 ? (p - 0.8) * 3.0 : 0);
+    const baseX = Math.sin(p * Math.PI * 1.1) * 0.55 + mx * 0.48;
+    const baseY = 0.42 + Math.cos(p * Math.PI * 1.4) * 0.25 + my * 0.35;
 
     targetPos.current.set(baseX, baseY, baseZ);
     camera.position.lerp(targetPos.current, 1 - Math.exp(-delta * 4.5));
-    camera.lookAt(mx * 0.2, my * 0.15, 0);
+    camera.lookAt(mx * 0.14, my * 0.1, 0);
   });
 
   return null;
@@ -179,16 +182,19 @@ function AICoreGroup({ scrollRef }: { scrollRef: React.MutableRefObject<SceneScr
       cageRef.current.rotation.z += delta * 0.15;
     }
     if (ring1Ref.current) {
-      ring1Ref.current.rotation.z += delta * 0.48 * energyBoost;
-      ring1Ref.current.rotation.x = 1.1 + Math.sin(t * 0.6) * 0.16;
+      ring1Ref.current.rotation.z += delta * 0.44 * energyBoost;
+      ring1Ref.current.rotation.x = Math.PI / 2.35 + Math.sin(t * 0.55) * 0.12;
+      ring1Ref.current.rotation.y = 0.28 + Math.cos(t * 0.45) * 0.08;
     }
     if (ring2Ref.current) {
-      ring2Ref.current.rotation.z -= delta * 0.38 * energyBoost;
-      ring2Ref.current.rotation.y = 0.8 + Math.cos(t * 0.5) * 0.18;
+      ring2Ref.current.rotation.z -= delta * 0.36 * energyBoost;
+      ring2Ref.current.rotation.x = Math.PI / 2.25 + Math.cos(t * 0.5) * 0.12;
+      ring2Ref.current.rotation.y = -0.34;
     }
     if (ring3Ref.current) {
-      ring3Ref.current.rotation.x += delta * 0.3;
-      ring3Ref.current.rotation.y += delta * 0.4;
+      ring3Ref.current.rotation.z += delta * 0.28 * energyBoost;
+      ring3Ref.current.rotation.x = Math.PI / 2.1;
+      ring3Ref.current.rotation.y = 0.08 + Math.sin(t * 0.4) * 0.1;
     }
   });
 
@@ -196,7 +202,7 @@ function AICoreGroup({ scrollRef }: { scrollRef: React.MutableRefObject<SceneScr
     <group ref={groupRef}>
       {/* Clean Faceted AI Core */}
       <mesh ref={innerRef} castShadow>
-        <icosahedronGeometry args={[1.04, 1]} />
+        <icosahedronGeometry args={[0.98, 1]} />
         <meshStandardMaterial
           color="#0F766E"
           emissive="#0F766E"
@@ -209,22 +215,22 @@ function AICoreGroup({ scrollRef }: { scrollRef: React.MutableRefObject<SceneScr
 
       {/* Outer Navy Architectural Lattice */}
       <mesh ref={cageRef}>
-        <icosahedronGeometry args={[1.42, 1]} />
+        <icosahedronGeometry args={[1.34, 1]} />
         <meshBasicMaterial color="#1D4ED8" wireframe transparent opacity={0.32} />
       </mesh>
 
-      {/* Subtle Orbital Rings */}
+      {/* Balanced Gyroscopic Orbital Rings tilted cleanly in horizontal perspective */}
       <mesh ref={ring1Ref}>
-        <torusGeometry args={[1.88, 0.024, 16, 100]} />
-        <meshBasicMaterial color="#0F766E" transparent opacity={0.55} />
+        <torusGeometry args={[1.76, 0.022, 16, 100]} />
+        <meshBasicMaterial color="#0F766E" transparent opacity={0.58} />
       </mesh>
       <mesh ref={ring2Ref}>
-        <torusGeometry args={[2.22, 0.02, 16, 100]} />
-        <meshBasicMaterial color="#1D4ED8" transparent opacity={0.45} />
+        <torusGeometry args={[2.06, 0.018, 16, 100]} />
+        <meshBasicMaterial color="#1D4ED8" transparent opacity={0.48} />
       </mesh>
-      <mesh ref={ring3Ref} rotation={[Math.PI / 3, 0.4, 0]}>
-        <torusGeometry args={[2.52, 0.015, 12, 90]} />
-        <meshBasicMaterial color="#059669" transparent opacity={0.32} />
+      <mesh ref={ring3Ref}>
+        <torusGeometry args={[2.34, 0.014, 12, 90]} />
+        <meshBasicMaterial color="#059669" transparent opacity={0.34} />
       </mesh>
     </group>
   );
@@ -414,12 +420,12 @@ function FloatingDataCubes({ scrollRef }: { scrollRef: React.MutableRefObject<Sc
   const cubesRef = useRef<THREE.Group>(null);
   const cubeConfigs = useMemo(
     () => [
-      { pos: [-4.2, 2.1, -1.5] as [number, number, number], size: 0.34, color: '#1D4ED8', phase: 0.2 },
-      { pos: [4.4, 2.0, -2.0] as [number, number, number], size: 0.4, color: '#0F766E', phase: 1.4 },
-      { pos: [-4.6, -1.8, -0.8] as [number, number, number], size: 0.3, color: '#0F172A', phase: 2.3 },
-      { pos: [4.1, -1.9, -1.2] as [number, number, number], size: 0.36, color: '#059669', phase: 3.1 },
-      { pos: [0.4, 3.1, -2.2] as [number, number, number], size: 0.28, color: '#D97706', phase: 4.0 },
-      { pos: [-1.7, -2.6, -1.8] as [number, number, number], size: 0.32, color: '#1D4ED8', phase: 5.1 },
+      { pos: [-2.85, 1.9, -1.2] as [number, number, number], size: 0.3, color: '#1D4ED8', phase: 0.2 },
+      { pos: [2.95, 1.8, -1.5] as [number, number, number], size: 0.34, color: '#0F766E', phase: 1.4 },
+      { pos: [-3.0, -1.5, -0.7] as [number, number, number], size: 0.28, color: '#0F172A', phase: 2.3 },
+      { pos: [2.85, -1.65, -1.0] as [number, number, number], size: 0.32, color: '#059669', phase: 3.1 },
+      { pos: [0.3, 2.45, -1.8] as [number, number, number], size: 0.26, color: '#D97706', phase: 4.0 },
+      { pos: [-1.2, -2.1, -1.4] as [number, number, number], size: 0.28, color: '#1D4ED8', phase: 5.1 },
     ],
     [],
   );
@@ -458,12 +464,12 @@ function NeuralNetworkLines() {
   const linesRef = useRef<THREE.Group>(null);
   const endpoints = useMemo(
     () => [
-      new THREE.Vector3(-3.3, 1.4, 0.8),
-      new THREE.Vector3(3.4, 1.3, 0.5),
-      new THREE.Vector3(-3.1, -1.4, 1.1),
-      new THREE.Vector3(3.2, -1.5, 0.9),
-      new THREE.Vector3(0.0, 2.7, -0.5),
-      new THREE.Vector3(0.0, -2.5, -0.6),
+      new THREE.Vector3(-2.45, 1.35, 0.7),
+      new THREE.Vector3(2.45, 1.3, 0.45),
+      new THREE.Vector3(-2.35, -1.35, 0.9),
+      new THREE.Vector3(2.4, -1.35, 0.85),
+      new THREE.Vector3(0.0, 2.3, -0.3),
+      new THREE.Vector3(0.0, -2.1, -0.5),
     ],
     [],
   );
@@ -530,23 +536,23 @@ export default function ReportFlow3DWorld({
 
       <ReportSheet3D
         accentColor="#DC2626"
-        basePos={[-3.35, 1.42, 0.85]}
+        basePos={[-2.45, 1.35, 0.7]}
         phase={0.4}
         scrollRef={scrollRef}
         index={0}
       />
       <ReportSheet3D
         accentColor="#1D4ED8"
-        basePos={[3.45, 1.32, 0.45]}
+        basePos={[2.45, 1.3, 0.45]}
         phase={2.1}
         scrollRef={scrollRef}
         index={1}
       />
 
-      <AnalyticsChart3D basePos={[-3.15, -1.4, 1.05]} phase={1.3} scrollRef={scrollRef} />
+      <AnalyticsChart3D basePos={[-2.35, -1.35, 0.9]} phase={1.3} scrollRef={scrollRef} />
 
-      <EmailEnvelope3D basePos={[3.25, -1.35, 1.0]} phase={0.8} orbitIndex={0} scrollRef={scrollRef} />
-      <EmailEnvelope3D basePos={[0.2, 2.7, -0.45]} phase={3.2} orbitIndex={1} scrollRef={scrollRef} />
+      <EmailEnvelope3D basePos={[2.4, -1.35, 0.85]} phase={0.8} orbitIndex={0} scrollRef={scrollRef} />
+      <EmailEnvelope3D basePos={[0.05, 2.28, -0.3]} phase={3.2} orbitIndex={1} scrollRef={scrollRef} />
     </Canvas>
   );
 }

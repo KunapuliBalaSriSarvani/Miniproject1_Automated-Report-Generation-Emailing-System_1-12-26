@@ -450,12 +450,8 @@ export function LoginPage() {
               disabled={submitting}
             >
               <FluteCrestEmblem active={submitting} className="w-4 h-4 shrink-0" />
-              Enter Enterprise Demo Workspace
+              Enter Sandbox Demo Workspace
             </Button>
-            <p className="text-[11px] text-slate-500 text-center mt-2">
-              Demo credentials: <code className="font-mono">demo@reportflow.app</code> /{' '}
-              <code className="font-mono">ReportFlow2026!</code>
-            </p>
 
             <div className="mt-6 text-center text-xs text-slate-600">
               {mode === 'login' ? (

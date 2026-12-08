@@ -2,6 +2,7 @@
 from typing import Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 
+from app.core.cache import get_app_cache
 from app.core.security import get_current_user
 from app.dao.daos import AuditDAO, DatasetDAO
 from app.schemas.models import DatasetImportSampleRequest
@@ -21,15 +22,19 @@ MAX_UPLOAD_BYTES = 15 * 1024 * 1024  # 15 MB
 
 @router.get("")
 def list_datasets(user=Depends(get_current_user)):
-    dao = DatasetDAO()
-    rows = dao.list_by_org(user["organization_id"], limit=100)
-    return {
-        "datasets": [{k: v for k, v in d.items() if k != "rows_json"} for d in rows],
-        "sample_catalog": [
-            {"key": k, **{m: v for m, v in info.items() if m != "file"}}
-            for k, info in SAMPLE_CATALOG.items()
-        ],
-    }
+    org_id = user["organization_id"]
+
+    def _compute() -> dict:
+        rows = DatasetDAO().list_metadata_by_org(org_id, limit=100)
+        return {
+            "datasets": rows,
+            "sample_catalog": [
+                {"key": k, **{m: v for m, v in info.items() if m != "file"}}
+                for k, info in SAMPLE_CATALOG.items()
+            ],
+        }
+
+    return get_app_cache().get_or_compute(org_id, "datasets", "list", _compute, ttl_seconds=60)
 
 
 @router.post("/upload")

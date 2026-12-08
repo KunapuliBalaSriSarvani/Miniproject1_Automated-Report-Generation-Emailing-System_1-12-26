@@ -16,11 +16,19 @@ class BaseDAO:
         desc: bool = True,
         limit: Optional[int] = None,
         extra_filters: Optional[Dict[str, Any]] = None,
+        columns: str = "*",
     ) -> List[Dict[str, Any]]:
         filters = {"organization_id": organization_id}
         if extra_filters:
             filters.update(extra_filters)
-        return self.db.select(self.table_name, filters=filters, order_by=order_by, desc=desc, limit=limit)
+        return self.db.select(
+            self.table_name,
+            filters=filters,
+            order_by=order_by,
+            desc=desc,
+            limit=limit,
+            columns=columns,
+        )
 
     def get_by_id(self, record_id: str, organization_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
         filters: Dict[str, Any] = {"id": record_id}

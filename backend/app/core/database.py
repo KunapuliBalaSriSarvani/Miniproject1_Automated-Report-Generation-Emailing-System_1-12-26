@@ -273,11 +273,12 @@ class DatabaseConnection:
         order_by: Optional[str] = None,
         desc: bool = True,
         limit: Optional[int] = None,
+        columns: str = "*",
     ) -> List[Dict[str, Any]]:
         filters = filters or {}
         if self._mode == "supabase":
             assert self._supabase is not None
-            query = self._supabase.table(table).select("*")
+            query = self._supabase.table(table).select(columns)
             for k, v in filters.items():
                 query = query.eq(k, v)
             if order_by:
@@ -296,7 +297,7 @@ class DatabaseConnection:
                     v = 1 if v else 0
                 clauses.append(f"{k} = ?")
                 params.append(v)
-            sql = f"SELECT * FROM {table}"
+            sql = f"SELECT {columns} FROM {table}"
             if clauses:
                 sql += " WHERE " + " AND ".join(clauses)
             if order_by:
@@ -310,8 +311,14 @@ class DatabaseConnection:
         rows = self.select(table, filters=filters, limit=1)
         return rows[0] if rows else None
 
+    def _invalidate_cache(self, org_id: Optional[str]) -> None:
+        if org_id:
+            from app.core.cache import get_app_cache
+            get_app_cache().invalidate_org(str(org_id))
+
     def insert(self, table: str, data: Dict[str, Any]) -> Dict[str, Any]:
         payload = dict(data)
+        self._invalidate_cache(payload.get("organization_id"))
         if "id" not in payload or not payload["id"]:
             payload["id"] = str(uuid.uuid4())
         now = utc_now_iso()
@@ -346,6 +353,7 @@ class DatabaseConnection:
 
     def update(self, table: str, filters: Dict[str, Any], updates: Dict[str, Any]) -> List[Dict[str, Any]]:
         payload = dict(updates)
+        self._invalidate_cache(filters.get("organization_id") or payload.get("organization_id"))
         if table in {"organizations", "user_profiles", "datasets", "templates", "schedules"}:
             payload.setdefault("updated_at", utc_now_iso())
 
@@ -376,6 +384,7 @@ class DatabaseConnection:
         return self.select(table, filters=filters)
 
     def delete(self, table: str, filters: Dict[str, Any]) -> int:
+        self._invalidate_cache(filters.get("organization_id"))
         if self._mode == "supabase":
             assert self._supabase is not None
             query = self._supabase.table(table).delete()

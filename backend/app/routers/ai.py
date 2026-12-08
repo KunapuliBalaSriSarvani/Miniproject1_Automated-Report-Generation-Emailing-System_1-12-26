@@ -1,6 +1,7 @@
 """AI Router: Ask Your Data, Insights, Anomalies, Recommendations, NL Report Builder, Quality, Charts, Email Draft."""
 from fastapi import APIRouter, Depends, HTTPException
 
+from app.core.cache import get_app_cache
 from app.core.security import get_current_user
 from app.dao.daos import AIInsightDAO, AuditDAO, DatasetDAO, ReportDAO
 from app.schemas.models import (
@@ -41,10 +42,12 @@ def ask_your_data(payload: AskDataRequest, user=Depends(get_current_user)):
 
 @router.get("/insights/{dataset_id}")
 def get_industry_insights(dataset_id: str, user=Depends(get_current_user)):
-    ds = DatasetDAO().get_by_id(dataset_id, user["organization_id"])
+    org_id = user["organization_id"]
+    ds = DatasetDAO().get_by_id(dataset_id, org_id)
     if not ds:
         raise HTTPException(status_code=404, detail="Dataset not found.")
-    return AIService().industry_insights(ds)
+    cache_key = f"{dataset_id}:{ds.get('row_count', 0)}:{ds.get('updated_at', '')}"
+    return get_app_cache().get_or_compute(org_id, "ai_insights", cache_key, lambda: AIService().industry_insights(ds), ttl_seconds=60)
 
 
 @router.get("/anomalies/{dataset_id}")
@@ -106,10 +109,18 @@ def list_ai_history(user=Depends(get_current_user)):
 
 @router.post("/automl")
 def run_automl_benchmark(payload: AutoMLRequest, user=Depends(get_current_user)):
-    ds = DatasetDAO().get_by_id(payload.dataset_id, user["organization_id"])
+    org_id = user["organization_id"]
+    ds = DatasetDAO().get_by_id(payload.dataset_id, org_id)
     if not ds:
         raise HTTPException(status_code=404, detail="Dataset not found.")
-    return MLService().run_automl(ds, target_column=payload.target_column)
+    cache_key = f"{payload.dataset_id}:{ds.get('row_count', 0)}:{payload.target_column or ''}"
+    return get_app_cache().get_or_compute(
+        org_id,
+        "automl",
+        cache_key,
+        lambda: MLService().run_automl(ds, target_column=payload.target_column),
+        ttl_seconds=120,
+    )
 
 
 @router.post("/predict")
@@ -122,7 +133,15 @@ def predict_what_if(payload: WhatIfPredictRequest, user=Depends(get_current_user
 
 @router.post("/clusters")
 def run_kmeans_clusters(payload: KMeansRequest, user=Depends(get_current_user)):
-    ds = DatasetDAO().get_by_id(payload.dataset_id, user["organization_id"])
+    org_id = user["organization_id"]
+    ds = DatasetDAO().get_by_id(payload.dataset_id, org_id)
     if not ds:
         raise HTTPException(status_code=404, detail="Dataset not found.")
-    return MLService().run_kmeans_segments(ds, n_clusters=payload.n_clusters)
+    cache_key = f"{payload.dataset_id}:{ds.get('row_count', 0)}:{payload.n_clusters}"
+    return get_app_cache().get_or_compute(
+        org_id,
+        "kmeans",
+        cache_key,
+        lambda: MLService().run_kmeans_segments(ds, n_clusters=payload.n_clusters),
+        ttl_seconds=120,
+    )

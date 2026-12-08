@@ -9,6 +9,13 @@ class ReportDAO(BaseDAO):
     def list_reports(self, organization_id: str, limit: int = 100) -> List[Dict[str, Any]]:
         return self.list_by_org(organization_id, order_by="generated_at", desc=True, limit=limit)
 
+    def list_metadata_reports(self, organization_id: str, limit: int = 100) -> List[Dict[str, Any]]:
+        cols = (
+            "id, organization_id, dataset_id, template_id, customer_id, title, "
+            "report_type, format, status, config, ai_summary, row_count, generated_at"
+        )
+        return self.list_by_org(organization_id, order_by="generated_at", desc=True, limit=limit, columns=cols)
+
     def fetch_dataset_rows(self, dataset_id: str, organization_id: str) -> Optional[Dict[str, Any]]:
         return self.db.select_one("datasets", {"id": dataset_id, "organization_id": organization_id})
 
@@ -22,6 +29,14 @@ class EmailLogDAO(BaseDAO):
 
 class DatasetDAO(BaseDAO):
     table_name = "datasets"
+
+    def list_metadata_by_org(self, organization_id: str, limit: int = 100) -> List[Dict[str, Any]]:
+        cols = (
+            "id, organization_id, created_by, name, description, sector, source_type, file_name, "
+            "row_count, column_count, columns_schema, profile_summary, data_quality_score, "
+            "is_active_workspace, created_at, updated_at"
+        )
+        return self.list_by_org(organization_id, limit=limit, columns=cols)
 
     def get_active_workspace(self, organization_id: str) -> Optional[Dict[str, Any]]:
         active = self.db.select("datasets", {"organization_id": organization_id, "is_active_workspace": True}, limit=1)
