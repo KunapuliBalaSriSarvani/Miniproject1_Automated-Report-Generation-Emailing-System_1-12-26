@@ -433,19 +433,37 @@ export function DashboardPage() {
                     <Badge tone="emerald" className="mt-1.5">Verified Model</Badge>
                   </div>
                   <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70">
-                    <div className="text-xs text-slate-500">
-                      {automl.best_metrics?.r2 !== undefined ? 'Prediction Fit (R²)' : 'Forecast Accuracy'}
-                    </div>
-                    <div className="text-xl font-bold text-navy mt-0.5">
-                      {automl.best_metrics?.r2 !== undefined
-                        ? automl.best_metrics.r2
-                        : `${((automl.best_metrics?.accuracy || 0) * 100).toFixed(1)}%`}
-                    </div>
-                    <div className="text-[11px] text-slate-500 mt-0.5">
-                      {automl.best_metrics?.rmse !== undefined
-                        ? `Error Margin ±${automl.best_metrics.rmse}`
-                        : `Precision Fit ${((automl.best_metrics?.f1 || 0) * 100).toFixed(1)}%`}
-                    </div>
+                    {(() => {
+                      const bm = automl.best_metrics || {};
+                      const r2Val = bm.r2 ?? bm.r2_score;
+                      const rmseVal = bm.rmse;
+                      const accVal = bm.accuracy ?? (typeof bm.accuracy_pct === 'number' ? bm.accuracy_pct / 100 : undefined);
+                      const f1Val = bm.f1 ?? bm.f1_score;
+                      const isReg = typeof r2Val === 'number' && Number.isFinite(r2Val);
+                      return (
+                        <>
+                          <div className="text-xs text-slate-500">
+                            {isReg ? 'Prediction Fit (R²)' : 'Forecast Accuracy'}
+                          </div>
+                          <div className="text-xl font-bold text-navy mt-0.5">
+                            {isReg
+                              ? Number(r2Val).toFixed(3)
+                              : Number.isFinite(Number(accVal))
+                                ? `${(Number(accVal) * 100).toFixed(1)}%`
+                                : '—'}
+                          </div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">
+                            {isReg
+                              ? Number.isFinite(Number(rmseVal))
+                                ? `Error Margin ±${rmseVal}`
+                                : 'Regression Fit'
+                              : Number.isFinite(Number(f1Val))
+                                ? `Precision Fit ${(Number(f1Val) * 100).toFixed(1)}%`
+                                : 'Classification Fit'}
+                          </div>
+                        </>
+                      );
+                    })()}
                   </div>
                 </div>
                 <div className="md:col-span-7 space-y-2">

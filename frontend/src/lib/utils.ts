@@ -20,7 +20,7 @@ export function formatDateTime(iso?: string | null): string {
 
 export function formatSectorLabel(sector?: string): string {
   const map: Record<string, string> = {
-    education: 'AI Academy / Education',
+    education: 'Education & Cohort Ops',
     sales: 'Sales & Revenue',
     finance: 'Finance & Budget',
     inventory: 'Inventory & Supply',

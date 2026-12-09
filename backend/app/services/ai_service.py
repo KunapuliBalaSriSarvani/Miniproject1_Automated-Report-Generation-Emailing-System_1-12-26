@@ -169,8 +169,13 @@ class AIService:
         num_cols = [c for c in raw_df.columns if pd.api.types.is_numeric_dtype(raw_df[c])]
         cat_cols = [c for c in raw_df.columns if not pd.api.types.is_numeric_dtype(raw_df[c]) and raw_df[c].nunique() <= 25]
 
+        is_risk_query = any(w in q_lower for w in ["at risk", "at-risk", "struggling", "intervention", "failing", "low attendance", "drop", "stockout", "reorder", "critical", "overbudget", "variance", "breach", "missed sla", "escalat"])
+        filter_cat_cols = [
+            c for c in cat_cols
+            if not (is_risk_query and c in ("risk_status", "stock_status", "approval_status", "sla_met"))
+        ]
         # Apply explicit entity/category filters mentioned in the question (e.g. "from cohort B", "in Hyderabad")
-        df, applied_filters = self._extract_question_filters(raw_df, question, cat_cols)
+        df, applied_filters = self._extract_question_filters(raw_df, question, filter_cat_cols)
         if df.empty:
             df = raw_df
             applied_filters = {}
@@ -451,23 +456,60 @@ class AIService:
                         f"Grouped {len(df)} records by {grp_col.replace('_', ' ')} ({agg_label} of {sort_key.replace('_', ' ')} across {len(evidence_rows)} groups): {preview}."
                     )
 
-        # 4) Top / Lowest / Ranking intents (individuals/records ranked by target metric)
+        # 4) Category-Superlative ("which <category> has highest/lowest <metric>") OR Top/Lowest Ranking intents
         elif is_ranking:
+            which_cat = None
+            if any(w in q_lower for w in ["which ", "what "]):
+                for c in cat_cols:
+                    if c in applied_filters or any(x in c.lower() for x in ("id", "name", "email", "feedback")):
+                        continue
+                    c_sp = c.lower().replace("_", " ")
+                    c_stem = c_sp.rstrip("s")
+                    if re.search(rf"\b(?:which|what)\s+(?:[a-z_]+\s+)*(?:{re.escape(c.lower())}|{re.escape(c_sp)}|{re.escape(c_stem)}s?)\b", q_lower):
+                        which_cat = c
+                        break
+
             target_col = self._resolve_numeric_col(q_lower, num_cols)
             if target_col:
-                top_df = df.sort_values(by=target_col, ascending=ascending).head(limit_n)
-                facts["ranked_by"] = target_col
-                facts["direction"] = "lowest" if ascending else "highest"
-                facts["limit"] = limit_n
-                facts["top_value"] = round(float(top_df[target_col].iloc[0]), 2)
-                facts["mean_value"] = round(float(df[target_col].mean()), 2)
-                evidence_rows = top_df.to_dict(orient="records")
-                name_col = next((c for c in ["full_name", "item_name", "sales_rep", "department", "ticket_id", "sku_id", "location", "Location"] if c in df.columns), df.columns[0])
-                top_list = ", ".join(f"{r[name_col]} ({r[target_col]})" for r in evidence_rows[:5])
-                label = f"Lowest {min(limit_n, len(evidence_rows))}" if ascending else f"Top {min(limit_n, len(evidence_rows))}"
-                rule_answer_parts.append(
-                    f"{label} records ranked by {target_col.replace('_', ' ')} (slice average: {facts['mean_value']}): {top_list}."
-                )
+                # Match directional keyword specifically paired with target_col so "highest discount or lowest margin" doesn't invert discount!
+                col_tokens = [tok for tok in target_col.lower().split("_") if len(tok) >= 4]
+                col_asc = ascending
+                for tok in col_tokens:
+                    if re.search(rf"\b(?:highest|top|best|most|largest|longest|max|maximum)\s+(?:[a-z_]+\s+)*{re.escape(tok)}", q_lower):
+                        col_asc = False
+                        break
+                    if re.search(rf"\b(?:lowest|bottom|worst|least|smallest|cheapest|min|minimum)\s+(?:[a-z_]+\s+)*{re.escape(tok)}", q_lower):
+                        col_asc = True
+                        break
+
+                if which_cat:
+                    agg_cols = [target_col] + [c for c in num_cols if c != target_col and c != which_cat][:2]
+                    grouped = df.groupby(which_cat, as_index=False)[agg_cols].mean().round(2)
+                    counts = df.groupby(which_cat).size().reindex(grouped[which_cat]).values
+                    grouped["record_count"] = counts
+                    grouped = grouped.sort_values(by=target_col, ascending=col_asc).head(limit_n)
+                    evidence_rows = grouped.to_dict(orient="records")
+                    facts["grouped_by"] = which_cat
+                    facts["ranked_by"] = target_col
+                    facts["direction"] = "lowest" if col_asc else "highest"
+                    preview = ", ".join(f"{r[which_cat]} ({r[target_col]})" for r in evidence_rows[:5])
+                    rule_answer_parts.append(
+                        f"{'Lowest' if col_asc else 'Highest'} {which_cat.replace('_', ' ')} ranked by average {target_col.replace('_', ' ')}: {preview}."
+                    )
+                else:
+                    top_df = df.sort_values(by=target_col, ascending=col_asc).head(limit_n)
+                    facts["ranked_by"] = target_col
+                    facts["direction"] = "lowest" if col_asc else "highest"
+                    facts["limit"] = limit_n
+                    facts["top_value"] = round(float(top_df[target_col].iloc[0]), 2)
+                    facts["mean_value"] = round(float(df[target_col].mean()), 2)
+                    evidence_rows = top_df.to_dict(orient="records")
+                    name_col = next((c for c in ["full_name", "item_name", "sales_rep", "department", "ticket_id", "sku_id", "location", "Location"] if c in df.columns), df.columns[0])
+                    top_list = ", ".join(f"{r[name_col]} ({r[target_col]})" for r in evidence_rows[:5])
+                    label = f"Lowest {min(limit_n, len(evidence_rows))}" if col_asc else f"Top {min(limit_n, len(evidence_rows))}"
+                    rule_answer_parts.append(
+                        f"{label} records ranked by {target_col.replace('_', ' ')} (slice average: {facts['mean_value']}): {top_list}."
+                    )
 
         # 5) Statistical summary / count / filtered metric aggregation intent
         elif any(w in q_lower for w in ["average", "mean", "median", "sum", "total", "how many", "count", "summary", "overview", "describe", "stats", "distribution", "min", "max", "minimum", "maximum"]):

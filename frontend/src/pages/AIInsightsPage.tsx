@@ -31,6 +31,29 @@ import type { Dataset } from '@/types';
 
 const CLUSTER_COLORS = ['#0F766E', '#1D4ED8', '#D97706', '#059669', '#DC2626', '#475569'];
 
+const FRIENDLY_MODEL_NAME: Record<string, string> = {
+  'Random Forest Regressor': 'Adaptive Pattern Forecaster',
+  'Ridge Regression (Linear)': 'Linear Trend Forecaster',
+  'Random Forest Classifier': 'Multi-Factor Classifier',
+  'Logistic Regression': 'Probability Trend Model',
+};
+
+function friendlyModelLabel(name?: string): string {
+  if (!name) return 'Forecast Engine';
+  return FRIENDLY_MODEL_NAME[name] || name;
+}
+
+function normalizeModelStats(m: any) {
+  const modelName = friendlyModelLabel(m?.model || m?.model_name);
+  const r2 = m?.r2 ?? m?.metrics?.r2_score;
+  const rmse = m?.rmse ?? m?.metrics?.rmse;
+  const mae = m?.mae ?? m?.metrics?.mae;
+  const acc = m?.accuracy ?? (typeof m?.metrics?.accuracy_pct === 'number' ? m.metrics.accuracy_pct / 100 : undefined);
+  const f1 = m?.f1 ?? m?.metrics?.f1_score;
+  const isReg = typeof r2 === 'number' && Number.isFinite(r2);
+  return { modelName, isReg, r2, rmse, mae, acc, f1, rawName: m?.model || m?.model_name };
+}
+
 export function AIInsightsPage() {
   const { toast } = useToast();
   const [datasets, setDatasets] = useState<Dataset[]>([]);
@@ -211,7 +234,7 @@ export function AIInsightsPage() {
                           </option>
                         ))}
                       </select>
-                      <Badge tone="emerald">{automl.best_model}</Badge>
+                      <Badge tone="emerald">{friendlyModelLabel(automl.best_model)}</Badge>
                     </div>
                   }
                 />
@@ -219,10 +242,11 @@ export function AIInsightsPage() {
                   {/* Forecast Model Comparison */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {(automl.model_comparison || []).map((m: any) => {
-                      const isWinner = m.model === automl.best_model;
+                      const stats = normalizeModelStats(m);
+                      const isWinner = stats.rawName === automl.best_model || stats.modelName === friendlyModelLabel(automl.best_model);
                       return (
                         <div
-                          key={m.model}
+                          key={stats.modelName}
                           className={`p-3.5 rounded-xl border ${
                             isWinner ? 'border-emerald-300 bg-emerald-50/40' : 'border-slate-200 bg-slate-50/50'
                           }`}
@@ -230,35 +254,43 @@ export function AIInsightsPage() {
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-sm font-semibold text-navy flex items-center gap-1.5">
                               <Cpu className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
-                              {m.model}
+                              {stats.modelName}
                             </span>
                             {isWinner && <Badge tone="emerald">Recommended</Badge>}
                           </div>
                           <div className="grid grid-cols-3 gap-2 mt-2.5 text-xs">
-                            {m.r2 !== undefined ? (
+                            {stats.isReg ? (
                               <>
                                 <div>
                                   <div className="text-slate-500">Fit Score (R²)</div>
-                                  <div className="font-semibold text-navy">{m.r2}</div>
+                                  <div className="font-semibold text-navy">{Number(stats.r2).toFixed(3)}</div>
                                 </div>
                                 <div>
                                   <div className="text-slate-500">Avg Error</div>
-                                  <div className="font-semibold text-navy">{m.rmse}</div>
+                                  <div className="font-semibold text-navy">
+                                    {Number.isFinite(Number(stats.rmse)) ? stats.rmse : '—'}
+                                  </div>
                                 </div>
                                 <div>
                                   <div className="text-slate-500">Typical Gap</div>
-                                  <div className="font-semibold text-navy">{m.mae}</div>
+                                  <div className="font-semibold text-navy">
+                                    {Number.isFinite(Number(stats.mae)) ? stats.mae : '—'}
+                                  </div>
                                 </div>
                               </>
                             ) : (
                               <>
                                 <div>
                                   <div className="text-slate-500">Accuracy</div>
-                                  <div className="font-semibold text-navy">{(m.accuracy * 100).toFixed(1)}%</div>
+                                  <div className="font-semibold text-navy">
+                                    {Number.isFinite(Number(stats.acc)) ? `${(Number(stats.acc) * 100).toFixed(1)}%` : '—'}
+                                  </div>
                                 </div>
                                 <div>
                                   <div className="text-slate-500">Precision Fit</div>
-                                  <div className="font-semibold text-navy">{(m.f1 * 100).toFixed(1)}%</div>
+                                  <div className="font-semibold text-navy">
+                                    {Number.isFinite(Number(stats.f1)) ? `${(Number(stats.f1) * 100).toFixed(1)}%` : '—'}
+                                  </div>
                                 </div>
                               </>
                             )}
@@ -418,16 +450,28 @@ export function AIInsightsPage() {
                           payload?.[0]?.payload?.label ? `Record: ${payload[0].payload.label}` : ''
                         }
                       />
-                      <Scatter name="Record Segments" data={clusters.points || []}>
-                        {(clusters.points || []).map((pt: any, idx: number) => (
-                          <Cell key={idx} fill={CLUSTER_COLORS[pt.cluster % CLUSTER_COLORS.length]} />
-                        ))}
+                      <Scatter
+                        name="Record Segments"
+                        data={(clusters.points || []).map((pt: any) => ({
+                          pca_x: pt.pca_x ?? pt.x ?? 0,
+                          pca_y: pt.pca_y ?? pt.y ?? 0,
+                          cluster: typeof pt.cluster === 'number' ? pt.cluster : 0,
+                          label: pt.label ?? pt.name ?? '',
+                        }))}
+                      >
+                        {(clusters.points || []).map((pt: any, idx: number) => {
+                          const cid = typeof pt.cluster === 'number' ? pt.cluster : idx % 3;
+                          return <Cell key={idx} fill={CLUSTER_COLORS[cid % CLUSTER_COLORS.length]} />;
+                        })}
                       </Scatter>
                     </ScatterChart>
                   </ResponsiveContainer>
                 </div>
                 <div className="lg:col-span-5 space-y-2.5">
-                  {(clusters.clusters || []).map((c: any) => (
+                  {(clusters.clusters || []).map((c: any) => {
+                    const rowCount = c.size ?? c.count ?? 0;
+                    const profileObj = c.profile ?? c.averages ?? {};
+                    return (
                     <div key={c.cluster_id} className="p-3 rounded-xl border border-slate-200 bg-slate-50/60">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
@@ -437,10 +481,12 @@ export function AIInsightsPage() {
                           />
                           <span className="text-sm font-semibold text-navy">{c.label}</span>
                         </div>
-                        <Badge tone="neutral">{c.size} rows ({c.share_pct}%)</Badge>
+                        <Badge tone="neutral">
+                          {rowCount} rows{c.share_pct !== undefined ? ` (${c.share_pct}%)` : ''}
+                        </Badge>
                       </div>
                       <div className="text-xs text-slate-600 mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5">
-                        {Object.entries(c.profile || {})
+                        {Object.entries(profileObj)
                           .slice(0, 3)
                           .map(([k, v]: any) => (
                             <span key={k}>
@@ -449,7 +495,8 @@ export function AIInsightsPage() {
                           ))}
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             </Card>
