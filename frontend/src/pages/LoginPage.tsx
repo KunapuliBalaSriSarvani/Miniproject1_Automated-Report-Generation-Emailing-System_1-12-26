@@ -36,9 +36,9 @@ const HERO_STAGES = [
   },
   {
     id: 1,
-    tag: '02 · ML & Query Engine',
-    title: 'AutoML Benchmarks & Ask Data',
-    desc: 'Scikit-Learn RandomForest vs Ridge/LogisticRegression, K-Means PCA clusters, and composable Pandas NL queries.',
+    tag: '02 · Smart Forecasting',
+    title: 'Predictive Drivers & Ask Data',
+    desc: 'Instant outcome forecasts, What-If calculators, smart audience grouping, and accurate natural-language Q&A.',
     icon: BrainCircuit,
   },
   {
@@ -66,9 +66,9 @@ const SCROLL_STAGES = [
   },
   {
     id: 1,
-    code: 'STAGE 02 · ANALYTICS & ML CORE',
-    title: 'AutoML benchmarking & composable Pandas queries',
-    body: 'Scikit-Learn trains RandomForest, Ridge, Logistic Regression, and K-Means PCA segments live while Ask Your Data resolves multi-clause natural language filters cleanly.',
+    code: 'STAGE 02 · PREDICTIVE INTELLIGENCE',
+    title: 'Forecasting drivers & plain-English Q&A',
+    body: 'Automatically identifies top factors driving revenue, performance, or risk while answering multi-condition questions in plain English with verified row evidence.',
   },
   {
     id: 2,
@@ -239,7 +239,7 @@ export function LoginPage() {
               </h1>
               <p className="text-slate-700 mt-3 text-sm sm:text-base leading-relaxed">
                 Turn any raw spreadsheet into narrative-rich PDF, Microsoft Word (.docx), Excel, and CSV reports powered
-                by Scikit-Learn AutoML, PCA clustering, and scheduled email dispatch.
+                by predictive forecasting, smart grouping, and scheduled email dispatch.
               </p>
             </div>
             <div className="md:col-span-5 flex flex-col items-center justify-center">
@@ -292,7 +292,7 @@ export function LoginPage() {
           <div className="relative z-10 pt-5 border-t border-[#DED7C8] flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
             <span className="flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-[#0F766E]" aria-hidden="true" />
-              <span>Verified Pandas &amp; Scikit-Learn metrics. Zero fabricated data.</span>
+              <span>Verified calculations &amp; statistical precision. Zero fabricated data.</span>
             </span>
             <button
               type="button"

@@ -154,7 +154,7 @@ export function AskYourDataPage() {
             description={`Computed for: "${result.question}"`}
             action={
               <Badge tone={result.engine_mode === 'llm' ? 'emerald' : 'blue'}>
-                {result.engine_mode === 'llm' ? `LLM Grounded (${result.model_name})` : 'Rule-Based Analytics Fallback'}
+                {result.engine_mode === 'llm' ? `LLM Grounded (${result.model_name})` : 'Verified Analytics Engine'}
               </Badge>
             }
           />

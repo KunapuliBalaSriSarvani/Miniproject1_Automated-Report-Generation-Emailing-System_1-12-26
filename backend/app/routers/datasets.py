@@ -140,21 +140,42 @@ def get_dataset(
     offset: int = Query(0, ge=0),
     user=Depends(get_current_user),
 ):
+    org_id = user["organization_id"]
+    is_default_view = not search and not sort_by and not filter_col and offset == 0 and limit == 100
+    if is_default_view:
+        cached = get_app_cache().get(org_id, "dataset_view", dataset_id)
+        if cached is not None:
+            return cached
+
     dao = DatasetDAO()
-    ds = dao.get_by_id(dataset_id, user["organization_id"])
+    ds = dao.get_by_id(dataset_id, org_id)
     if not ds:
         raise HTTPException(status_code=404, detail="Dataset not found.")
 
+    raw_rows = ds.get("rows_json") or []
     filters = {filter_col: filter_val} if (filter_col and filter_val and filter_val != "All") else None
+
+    if not search and not sort_by and not filters:
+        # Fast path: zero full-DataFrame scan/sort required on unfiltered default preview
+        payload = {
+            "dataset": {k: v for k, v in ds.items() if k != "rows_json"},
+            "total_filtered": len(raw_rows),
+            "rows": raw_rows[offset : offset + limit],
+            "analytics": compute_domain_analytics(raw_rows[:2500], ds.get("sector", "general")),
+        }
+        if is_default_view:
+            get_app_cache().set(org_id, "dataset_view", dataset_id, payload, ttl_seconds=90)
+        return payload
+
     df = apply_query_operations(
-        ds.get("rows_json") or [],
+        raw_rows,
         search=search,
         filters=filters,
         sort_by=sort_by,
         sort_desc=sort_desc,
     )
     filtered_records = dataframe_to_records(df)
-    analytics = compute_domain_analytics(filtered_records, ds.get("sector", "general"))
+    analytics = compute_domain_analytics(filtered_records[:2500], ds.get("sector", "general"))
 
     return {
         "dataset": {k: v for k, v in ds.items() if k != "rows_json"},

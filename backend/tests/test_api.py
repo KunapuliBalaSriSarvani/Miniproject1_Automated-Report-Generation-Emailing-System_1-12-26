@@ -411,3 +411,58 @@ def test_word_docx_export_automl_whatif_kmeans_and_composable_qa(client):
     )
     assert mail.status_code == 200
     assert mail.json()["email_logs"][0]["attachment_format"] == "docx"
+
+
+def test_top_performers_filtered_cohort_and_large_6500_row_speed(client):
+    import time
+
+    headers = _auth_headers(client)
+    ds_list = client.get("/api/datasets", headers=headers).json()["datasets"]
+    academy_ds = next(d for d in ds_list if "AI Academy" in d["name"])
+
+    # Exact regression test for screenshot question: must return ranked students inside Cohort A, not a 1-row groupby!
+    ask = client.post(
+        "/api/ai/ask",
+        json={"dataset_id": academy_ds["id"], "question": "Who are the top performers by internship readiness from cohort A?"},
+        headers=headers,
+    )
+    assert ask.status_code == 200
+    body = ask.json()
+    assert body["computed_facts"].get("ranked_by") == "internship_readiness_score"
+    assert len(body["evidence_rows"]) > 1
+    assert all("Cohort-A" in r.get("cohort", "") for r in body["evidence_rows"])
+
+    # Benchmark 6,500+ row CSV upload + dataset preview + predictive ML + segmentation speed
+    lines = ["id,segment,units,price,margin\n"]
+    for i in range(6600):
+        seg = ("North", "South", "East", "West")[i % 4]
+        units = 10 + (i % 50)
+        price = 500 + units * 25 + (i % 7) * 15
+        margin = round(18.5 + (i % 15) * 0.8, 2)
+        lines.append(f"ROW-{i},{seg},{units},{price},{margin}\n")
+    big_csv = "".join(lines).encode("utf-8")
+
+    t0 = time.monotonic()
+    up = client.post(
+        "/api/datasets/upload",
+        files={"file": ("enterprise_6600.csv", io.BytesIO(big_csv), "text/csv")},
+        data={"name": "enterprise_6600", "sector": "sales", "make_active": "false"},
+        headers=headers,
+    )
+    assert up.status_code == 200
+    big_id = up.json()["dataset"]["id"]
+
+    # Default view, ML forecast & segmentation must run fast thanks to 1,200-row sampling & cache
+    view = client.get(f"/api/datasets/{big_id}", headers=headers)
+    assert view.status_code == 200
+    assert view.json()["total_filtered"] == 6600
+
+    ml = client.post("/api/ai/automl", json={"dataset_id": big_id, "target_column": "price"}, headers=headers)
+    assert ml.status_code == 200
+    assert "r2" in ml.json()["best_metrics"]
+
+    cl = client.post("/api/ai/clusters", json={"dataset_id": big_id, "n_clusters": 3}, headers=headers)
+    assert cl.status_code == 200
+    assert cl.json()["clusters"][0]["size"] > 0
+    elapsed = time.monotonic() - t0
+    assert elapsed < 12.0  # Full 6,600-row upload + view + ML + segments completes cleanly under 12s

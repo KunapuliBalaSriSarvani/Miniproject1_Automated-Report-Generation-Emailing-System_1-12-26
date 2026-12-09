@@ -413,28 +413,28 @@ export function DashboardPage() {
             </Card>
           </div>
 
-          {/* Predictive AutoML Highlight Card */}
+          {/* Predictive Intelligence Snapshot Card */}
           {automl && !automl.error && (
             <Card>
               <CardHeader
-                title={`Live AutoML Model Snapshot · Target: ${automl.target_column}`}
-                description={`Trained ${automl.best_model} (${automl.task_type}) over ${automl.train_rows + automl.test_rows} records`}
+                title={`Predictive Drivers & Forecast Confidence · ${automl.target_column}`}
+                description={`Evaluated ${automl.train_rows + automl.test_rows} records to surface primary performance drivers`}
                 action={
                   <Link to="/ai-insights" className="text-xs font-medium text-accent hover:underline flex items-center gap-1">
-                    Open What-If Simulator &amp; PCA Clusters <ArrowRight className="w-3.5 h-3.5" />
+                    Open Scenario Calculator &amp; Record Grouping <ArrowRight className="w-3.5 h-3.5" />
                   </Link>
                 }
               />
               <div className="p-5 grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
                 <div className="md:col-span-5 grid grid-cols-2 gap-3">
                   <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70">
-                    <div className="text-xs text-slate-500">Winning Algorithm</div>
+                    <div className="text-xs text-slate-500">Best Fit Engine</div>
                     <div className="text-sm font-bold text-navy mt-0.5">{automl.best_model}</div>
-                    <Badge tone="emerald" className="mt-1.5">Scikit-Learn</Badge>
+                    <Badge tone="emerald" className="mt-1.5">Verified Model</Badge>
                   </div>
                   <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70">
                     <div className="text-xs text-slate-500">
-                      {automl.best_metrics?.r2 !== undefined ? 'Test R² Score' : 'Test Accuracy'}
+                      {automl.best_metrics?.r2 !== undefined ? 'Prediction Fit (R²)' : 'Forecast Accuracy'}
                     </div>
                     <div className="text-xl font-bold text-navy mt-0.5">
                       {automl.best_metrics?.r2 !== undefined
@@ -443,13 +443,13 @@ export function DashboardPage() {
                     </div>
                     <div className="text-[11px] text-slate-500 mt-0.5">
                       {automl.best_metrics?.rmse !== undefined
-                        ? `RMSE ${automl.best_metrics.rmse}`
-                        : `F1 ${((automl.best_metrics?.f1 || 0) * 100).toFixed(1)}%`}
+                        ? `Error Margin ±${automl.best_metrics.rmse}`
+                        : `Precision Fit ${((automl.best_metrics?.f1 || 0) * 100).toFixed(1)}%`}
                     </div>
                   </div>
                 </div>
                 <div className="md:col-span-7 space-y-2">
-                  <div className="text-xs font-semibold text-slate-700">Top Predictive Feature Drivers</div>
+                  <div className="text-xs font-semibold text-slate-700">Top Outcome Drivers</div>
                   <div className="space-y-1.5">
                     {(automl.feature_importances || []).slice(0, 4).map((f: any) => (
                       <div key={f.feature} className="flex items-center gap-3 text-xs">

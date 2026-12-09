@@ -1,5 +1,6 @@
 """Domain-specific Data Access Objects preserving PDF DAO architecture."""
 from typing import Any, Dict, List, Optional
+from app.core.cache import get_app_cache
 from app.dao.base_dao import BaseDAO
 
 
@@ -38,12 +39,29 @@ class DatasetDAO(BaseDAO):
         )
         return self.list_by_org(organization_id, limit=limit, columns=cols)
 
+    def get_by_id(self, record_id: str, organization_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        if organization_id:
+            cached = get_app_cache().get(organization_id, "dataset_full", record_id)
+            if cached is not None:
+                return cached
+        res = super().get_by_id(record_id, organization_id)
+        if res and organization_id:
+            get_app_cache().set(organization_id, "dataset_full", record_id, res, ttl_seconds=90)
+        return res
+
     def get_active_workspace(self, organization_id: str) -> Optional[Dict[str, Any]]:
+        cached = get_app_cache().get(organization_id, "dataset_active", "active")
+        if cached is not None:
+            return cached
         active = self.db.select("datasets", {"organization_id": organization_id, "is_active_workspace": True}, limit=1)
         if active:
-            return active[0]
-        all_ds = self.list_by_org(organization_id, order_by="created_at", desc=True, limit=1)
-        return all_ds[0] if all_ds else None
+            res = active[0]
+        else:
+            all_ds = self.list_by_org(organization_id, order_by="created_at", desc=True, limit=1)
+            res = all_ds[0] if all_ds else None
+        if res:
+            get_app_cache().set(organization_id, "dataset_active", "active", res, ttl_seconds=90)
+        return res
 
     def set_active_workspace(self, dataset_id: str, organization_id: str) -> Optional[Dict[str, Any]]:
         self.db.update("datasets", {"organization_id": organization_id}, {"is_active_workspace": False})

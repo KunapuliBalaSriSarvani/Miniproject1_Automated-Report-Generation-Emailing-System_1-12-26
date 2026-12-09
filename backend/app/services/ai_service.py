@@ -253,15 +253,23 @@ class AIService:
         elif any(w in q_lower for w in ["std", "standard deviation", "variance", "spread"]):
             agg_func, agg_label = "std", "std dev"
 
-        # Detect explicit groupby column (including discrete numeric columns when prefixed by "by "/"per "/"across ")
+        # Detect explicit groupby categorical/discrete dimension (never a filtered column or continuous numeric metric)
         all_cols = list(raw_df.columns)
         explicit_grp = None
         for col in all_cols:
+            if col in applied_filters:
+                continue
             c_sp = col.lower().replace("_", " ")
             if re.search(rf"\b(?:by|per|across|for each|each)\s+(?:the\s+)?(?:{re.escape(col.lower())}|{re.escape(c_sp)})\b", q_lower):
-                if df[col].nunique(dropna=True) <= 40:
+                if col in cat_cols or df[col].nunique(dropna=True) <= 12:
                     explicit_grp = col
                     break
+
+        is_ranking = any(w in q_lower for w in [
+            "top", "best", "highest", "internship ready", "ready", "leaders", "performers",
+            "lowest", "worst", "slowest", "longest", "most", "expensive", "cheapest", "largest", "smallest",
+        ])
+        has_explicit_compare = any(w in q_lower for w in ["compare", "across", "per ", "each ", "group by", "grouped by", "breakdown"])
 
         # Also attempt LLM JSON Query Planner when AI_API_KEY is configured
         llm_plan = self._plan_query_with_llm(raw_df, question, num_cols, cat_cols) if self.settings.ai_configured else None
@@ -392,9 +400,12 @@ class AIService:
                     f"Lowest average competency is {weakest.replace('_',' ')} at {w_val}%, whereas strongest is {strongest.replace('_',' ')} at {s_val}%."
                 )
 
-        # 3) Composable Group-By + Aggregation + Sort/Top-N (works on ANY dataset!)
-        elif explicit_grp or any(w in q_lower for w in ["compare", "cohort", "track", "region", "department", "warehouse", "supplier", "category", "product", "team", "priority", "location", "city", "across", "per ", "each ", "group", "by "]):
-            grp_col = explicit_grp or next((c for c in cat_cols if c.lower() in q_lower or c.replace("_", " ").lower() in q_lower), None)
+        # 3) Composable Group-By + Aggregation + Sort/Top-N (only when grouping/comparing, never on a single filtered value or ranking performers!)
+        elif (explicit_grp or has_explicit_compare) and not (is_ranking and not explicit_grp):
+            grp_col = explicit_grp or next(
+                (c for c in cat_cols if c not in applied_filters and (c.lower() in q_lower or c.replace("_", " ").lower() in q_lower)),
+                None,
+            )
             # Check ratio intent like "price per area" or "price per sqft" (two numeric columns with "per")
             ratio_match = re.search(r"([a-z_]+)\s+per\s+([a-z_]+)", q_lower)
             if not grp_col and ratio_match:
@@ -417,8 +428,8 @@ class AIService:
 
             if not rule_answer_parts or (len(rule_answer_parts) == 1 and applied_filters):
                 if not grp_col and cat_cols:
-                    preferred = [c for c in cat_cols if not any(x in c.lower() for x in ["id", "name", "email", "feedback"])]
-                    grp_col = preferred[0] if preferred else cat_cols[0]
+                    preferred = [c for c in cat_cols if c not in applied_filters and not any(x in c.lower() for x in ["id", "name", "email", "feedback"])]
+                    grp_col = preferred[0] if preferred else next((c for c in cat_cols if c not in applied_filters), cat_cols[0])
                 if grp_col and num_cols:
                     primary_metric = self._resolve_numeric_col(q_lower, [c for c in num_cols if c != grp_col]) or ([c for c in num_cols if c != grp_col] or num_cols)[0]
                     agg_cols = [primary_metric] + [c for c in num_cols if c != primary_metric and c != grp_col][:3]
@@ -440,8 +451,8 @@ class AIService:
                         f"Grouped {len(df)} records by {grp_col.replace('_', ' ')} ({agg_label} of {sort_key.replace('_', ' ')} across {len(evidence_rows)} groups): {preview}."
                     )
 
-        # 4) Top / Lowest / Ranking intents (no groupby)
-        elif any(w in q_lower for w in ["top", "best", "highest", "internship ready", "ready", "leaders", "performers", "lowest", "worst", "slowest", "longest", "most", "expensive", "cheapest", "largest", "smallest"]):
+        # 4) Top / Lowest / Ranking intents (individuals/records ranked by target metric)
+        elif is_ranking:
             target_col = self._resolve_numeric_col(q_lower, num_cols)
             if target_col:
                 top_df = df.sort_values(by=target_col, ascending=ascending).head(limit_n)

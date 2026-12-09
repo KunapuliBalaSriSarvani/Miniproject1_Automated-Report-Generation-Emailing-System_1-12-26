@@ -187,17 +187,17 @@ export function AIInsightsPage() {
             </div>
           </Card>
 
-          {/* Predictive AutoML Studio + What-If Simulator */}
+          {/* Predictive Intelligence + What-If Calculator */}
           {automl && !automl.error && (
             <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
               <Card className="xl:col-span-7">
                 <CardHeader
-                  title="Scikit-Learn AutoML Studio"
-                  description={`Train/test benchmark on '${automl.target_column}' (${automl.task_type} · ${automl.train_rows} train / ${automl.test_rows} test rows)`}
+                  title="Predictive Intelligence & Key Drivers"
+                  description={`Validated forecast drivers for '${automl.target_column}' (${automl.train_rows + automl.test_rows} analyzed records)`}
                   action={
                     <div className="flex items-center gap-2">
                       <select
-                        aria-label="Target Column"
+                        aria-label="Target Metric"
                         value={targetCol || automl.target_column}
                         onChange={(e) => {
                           setTargetCol(e.target.value);
@@ -207,7 +207,7 @@ export function AIInsightsPage() {
                       >
                         {(automl.candidate_targets || [automl.target_column]).map((t: string) => (
                           <option key={t} value={t}>
-                            Target: {t}
+                            Metric: {t}
                           </option>
                         ))}
                       </select>
@@ -216,7 +216,7 @@ export function AIInsightsPage() {
                   }
                 />
                 <div className="p-5 space-y-5">
-                  {/* Model Leaderboard */}
+                  {/* Forecast Model Comparison */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {(automl.model_comparison || []).map((m: any) => {
                       const isWinner = m.model === automl.best_model;
@@ -232,21 +232,21 @@ export function AIInsightsPage() {
                               <Cpu className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
                               {m.model}
                             </span>
-                            {isWinner && <Badge tone="emerald">Best</Badge>}
+                            {isWinner && <Badge tone="emerald">Recommended</Badge>}
                           </div>
                           <div className="grid grid-cols-3 gap-2 mt-2.5 text-xs">
                             {m.r2 !== undefined ? (
                               <>
                                 <div>
-                                  <div className="text-slate-500">R² Score</div>
+                                  <div className="text-slate-500">Fit Score (R²)</div>
                                   <div className="font-semibold text-navy">{m.r2}</div>
                                 </div>
                                 <div>
-                                  <div className="text-slate-500">RMSE</div>
+                                  <div className="text-slate-500">Avg Error</div>
                                   <div className="font-semibold text-navy">{m.rmse}</div>
                                 </div>
                                 <div>
-                                  <div className="text-slate-500">MAE</div>
+                                  <div className="text-slate-500">Typical Gap</div>
                                   <div className="font-semibold text-navy">{m.mae}</div>
                                 </div>
                               </>
@@ -257,7 +257,7 @@ export function AIInsightsPage() {
                                   <div className="font-semibold text-navy">{(m.accuracy * 100).toFixed(1)}%</div>
                                 </div>
                                 <div>
-                                  <div className="text-slate-500">F1 Score</div>
+                                  <div className="text-slate-500">Precision Fit</div>
                                   <div className="font-semibold text-navy">{(m.f1 * 100).toFixed(1)}%</div>
                                 </div>
                               </>
@@ -268,11 +268,11 @@ export function AIInsightsPage() {
                     })}
                   </div>
 
-                  {/* Feature Importance Chart */}
+                  {/* Driver Influence Chart */}
                   {automl.feature_importances?.length > 0 && (
                     <div>
                       <div className="text-xs font-semibold text-slate-700 mb-2">
-                        Random Forest Feature Importance (%)
+                        Top Factors Influencing {automl.target_column.replace(/_/g, ' ')} (%)
                       </div>
                       <div className="h-52">
                         <ResponsiveContainer width="100%" height="100%">
@@ -299,11 +299,11 @@ export function AIInsightsPage() {
                 </div>
               </Card>
 
-              {/* Live What-If Predictor */}
+              {/* Live What-If Scenario Calculator */}
               <Card className="xl:col-span-5">
                 <CardHeader
-                  title="Interactive What-If Simulator"
-                  description={`Predict '${automl.target_column}' for custom inputs using ${automl.best_model}`}
+                  title="What-If Scenario Calculator"
+                  description={`Estimate '${automl.target_column}' for custom business inputs`}
                   action={<SlidersHorizontal className="w-4 h-4 text-accent" aria-hidden="true" />}
                 />
                 <form onSubmit={handlePredict} className="p-5 space-y-3">
@@ -350,20 +350,20 @@ export function AIInsightsPage() {
 
                   <Button type="submit" disabled={simLoading || mlLoading} className="w-full">
                     <Sparkles className="w-4 h-4" aria-hidden="true" />
-                    {simLoading ? 'Running ML Model...' : `Predict ${automl.target_column}`}
+                    {simLoading ? 'Calculating Forecast...' : `Estimate ${automl.target_column.replace(/_/g, ' ')}`}
                   </Button>
 
                   {simResult && (
                     <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/50 space-y-2">
                       <div className="text-[11px] uppercase tracking-wider font-semibold text-emerald-800">
-                        Predicted {simResult.target_column}
+                        Estimated {simResult.target_column}
                       </div>
                       <div className="text-2xl font-bold text-navy">{String(simResult.predicted_value)}</div>
                       {simResult.probabilities && (
                         <div className="flex flex-wrap gap-1.5 pt-1">
                           {Object.entries(simResult.probabilities).map(([cls, prob]: any) => (
                             <Badge key={cls} tone="blue">
-                              {cls}: {(Number(prob) * 100).toFixed(1)}%
+                              {cls}: {Number(prob).toFixed(1)}%
                             </Badge>
                           ))}
                         </div>
@@ -375,17 +375,17 @@ export function AIInsightsPage() {
             </div>
           )}
 
-          {/* Unsupervised K-Means + PCA 2D Segmentation */}
+          {/* Smart Audience & Record Grouping */}
           {clusters && !clusters.error && (
             <Card>
               <CardHeader
-                title="Unsupervised K-Means + PCA Segmentation"
-                description={`Automatic 2D Principal Component clustering across ${(clusters.features_used || []).join(', ')}`}
+                title="Smart Audience & Record Grouping"
+                description={`Automatically discovers distinct behavioral groups across ${(clusters.features_used || []).join(', ')}`}
                 action={
                   <div className="flex items-center gap-2">
                     <BrainCircuit className="w-4 h-4 text-accent" aria-hidden="true" />
                     <select
-                      aria-label="Number of Clusters"
+                      aria-label="Number of Segments"
                       value={kClusters}
                       onChange={(e) => {
                         const nk = Number(e.target.value);
@@ -396,7 +396,7 @@ export function AIInsightsPage() {
                     >
                       {[2, 3, 4, 5].map((k) => (
                         <option key={k} value={k}>
-                          k = {k} Clusters
+                          {k} Business Segments
                         </option>
                       ))}
                     </select>
@@ -408,17 +408,17 @@ export function AIInsightsPage() {
                   <ResponsiveContainer width="100%" height="100%">
                     <ScatterChart margin={{ top: 10, right: 16, bottom: 10, left: 0 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                      <XAxis type="number" dataKey="pca_x" name="PCA-1" tick={{ fontSize: 11, fill: '#475569' }} />
-                      <YAxis type="number" dataKey="pca_y" name="PCA-2" tick={{ fontSize: 11, fill: '#475569' }} />
+                      <XAxis type="number" dataKey="pca_x" name="Pattern Axis 1" tick={{ fontSize: 11, fill: '#475569' }} />
+                      <YAxis type="number" dataKey="pca_y" name="Pattern Axis 2" tick={{ fontSize: 11, fill: '#475569' }} />
                       <ZAxis range={[45, 45]} />
                       <Tooltip
                         cursor={{ strokeDasharray: '3 3' }}
                         formatter={(val: any, name: any) => [val, name]}
                         labelFormatter={(_: any, payload: any) =>
-                          payload?.[0]?.payload?.label ? `Entity: ${payload[0].payload.label}` : ''
+                          payload?.[0]?.payload?.label ? `Record: ${payload[0].payload.label}` : ''
                         }
                       />
-                      <Scatter name="Cluster Segments" data={clusters.points || []}>
+                      <Scatter name="Record Segments" data={clusters.points || []}>
                         {(clusters.points || []).map((pt: any, idx: number) => (
                           <Cell key={idx} fill={CLUSTER_COLORS[pt.cluster % CLUSTER_COLORS.length]} />
                         ))}
