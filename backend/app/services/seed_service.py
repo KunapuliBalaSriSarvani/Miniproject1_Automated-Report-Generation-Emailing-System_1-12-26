@@ -74,7 +74,10 @@ def ensure_initial_seed() -> None:
             },
         )
     elif org.get("name") == "AI Academy & Enterprise Ops":
-        db.update_by_id("organizations", DEMO_ORG_ID, {"name": "Enterprise Analytics & Ops"})
+        try:
+            db.update("organizations", {"id": DEMO_ORG_ID}, {"name": "Enterprise Analytics & Ops"})
+        except Exception:
+            pass
 
     # 2. Demo user (works in both Local SQLite and Supabase Auth modes)
     existing_user = db.select_one("user_profiles", {"email": "demo@reportflow.app"})
@@ -302,6 +305,36 @@ def ensure_initial_seed() -> None:
             level="info",
             details={"dataset": ds["name"], "rows": ds["row_count"]},
         )
+    else:
+        # Automatically scrub legacy sample student record in existing cloud/local datasets
+        try:
+            all_demo_ds = dataset_dao.list_by_org(DEMO_ORG_ID, limit=25)
+            for ds_item in all_demo_ds:
+                rows = ds_item.get("rows_json") or []
+                changed = False
+                cleaned_rows = []
+                for row in rows:
+                    if isinstance(row, dict) and (
+                        row.get("full_name") == "Yashwant Kumar"
+                        or row.get("email") == "yashwant.kumar@aiacademy.edu"
+                    ):
+                        new_row = dict(row)
+                        if new_row.get("full_name") == "Yashwant Kumar":
+                            new_row["full_name"] = "Kiran Deshmukh"
+                        if new_row.get("email") == "yashwant.kumar@aiacademy.edu":
+                            new_row["email"] = "kiran.deshmukh@enterpriseops.io"
+                        cleaned_rows.append(new_row)
+                        changed = True
+                    else:
+                        cleaned_rows.append(row)
+                if changed:
+                    db.update(
+                        "datasets",
+                        {"id": ds_item["id"], "organization_id": DEMO_ORG_ID},
+                        {"rows_json": cleaned_rows},
+                    )
+        except Exception:
+            pass
 
 
 def import_sample_into_org(

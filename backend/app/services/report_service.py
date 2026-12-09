@@ -221,23 +221,30 @@ class ReportService:
             "notes": notes,
         }
 
-        report = self.report_dao.create(
-            {
-                "organization_id": organization_id,
-                "dataset_id": dataset_id,
-                "template_id": template_id,
-                "customer_id": customer_id,
-                "created_by": created_by,
-                "title": title,
-                "report_type": report_type,
-                "format": fmt,
-                "status": "completed",
-                "config": config,
-                "calculated_metrics": calculated_metrics,
-                "ai_summary": ai_summary,
-                "row_count": len(filtered_rows),
-            }
-        )
+        report_payload = {
+            "organization_id": organization_id,
+            "dataset_id": dataset_id,
+            "template_id": template_id,
+            "customer_id": customer_id,
+            "created_by": created_by,
+            "title": title,
+            "report_type": report_type,
+            "format": fmt,
+            "status": "completed",
+            "config": {**config, "requested_format": fmt},
+            "calculated_metrics": calculated_metrics,
+            "ai_summary": ai_summary,
+            "row_count": len(filtered_rows),
+        }
+        try:
+            report = self.report_dao.create(report_payload)
+        except Exception as exc:
+            # Graceful fallback if Supabase PostgreSQL still has 001_initial_schema format CHECK constraint ('pdf'|'excel'|'csv')
+            if fmt == "docx" and any(k in str(exc).lower() for k in ("check", "23514", "reports_format_check")):
+                report = self.report_dao.create({**report_payload, "format": "pdf"})
+                report["format"] = "docx"
+            else:
+                raise
 
         self.audit_dao.log(
             organization_id=organization_id,

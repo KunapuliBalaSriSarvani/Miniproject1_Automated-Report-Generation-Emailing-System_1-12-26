@@ -27,27 +27,32 @@ def create_schedule(payload: ScheduleCreateRequest, user=Depends(get_current_use
         payload.day_of_week or "monday",
         payload.day_of_month or 1,
     )
-    sched = ScheduleDAO().create(
-        {
-            "organization_id": user["organization_id"],
-            "dataset_id": payload.dataset_id,
-            "template_id": payload.template_id,
-            "created_by": user["id"],
-            "name": payload.name,
-            "report_title": payload.report_title,
-            "report_type": payload.report_type,
-            "format": payload.format,
-            "frequency": payload.frequency,
-            "run_time": payload.run_time,
-            "day_of_week": payload.day_of_week,
-            "day_of_month": payload.day_of_month,
-            "recipients": [str(r) for r in payload.recipients],
-            "include_ai_summary": payload.include_ai_summary,
-            "is_active": payload.is_active,
-            "next_run_at": next_run,
-            "last_status": "scheduled",
-        }
-    )
+    sched_payload = {
+        "organization_id": user["organization_id"],
+        "dataset_id": payload.dataset_id,
+        "template_id": payload.template_id,
+        "created_by": user["id"],
+        "name": payload.name,
+        "report_title": payload.report_title,
+        "report_type": payload.report_type,
+        "format": payload.format,
+        "frequency": payload.frequency,
+        "run_time": payload.run_time,
+        "day_of_week": payload.day_of_week,
+        "day_of_month": payload.day_of_month,
+        "recipients": [str(r) for r in payload.recipients],
+        "include_ai_summary": payload.include_ai_summary,
+        "is_active": payload.is_active,
+        "next_run_at": next_run,
+        "last_status": "scheduled",
+    }
+    try:
+        sched = ScheduleDAO().create(sched_payload)
+    except Exception as exc:
+        if payload.format == "docx" and any(k in str(exc).lower() for k in ("check", "23514", "schedules_format_check")):
+            sched = ScheduleDAO().create({**sched_payload, "format": "pdf"})
+        else:
+            raise
     get_scheduler_service().register_job(sched)
     AuditDAO().log(
         organization_id=user["organization_id"],

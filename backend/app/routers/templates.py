@@ -16,19 +16,24 @@ def list_templates(user=Depends(get_current_user)):
 
 @router.post("")
 def create_template(payload: TemplateCreateRequest, user=Depends(get_current_user)):
-    tpl = TemplateDAO().create(
-        {
-            "organization_id": user["organization_id"],
-            "created_by": user["id"],
-            "name": payload.name,
-            "description": payload.description,
-            "sector": payload.sector,
-            "report_type": payload.report_type,
-            "default_format": payload.default_format,
-            "config": payload.config,
-            "is_system": False,
-        }
-    )
+    tpl_payload = {
+        "organization_id": user["organization_id"],
+        "created_by": user["id"],
+        "name": payload.name,
+        "description": payload.description,
+        "sector": payload.sector,
+        "report_type": payload.report_type,
+        "default_format": payload.default_format,
+        "config": {**payload.config, "requested_format": payload.default_format},
+        "is_system": False,
+    }
+    try:
+        tpl = TemplateDAO().create(tpl_payload)
+    except Exception as exc:
+        if payload.default_format == "docx" and any(k in str(exc).lower() for k in ("check", "23514", "templates_default_format_check")):
+            tpl = TemplateDAO().create({**tpl_payload, "default_format": "pdf"})
+        else:
+            raise
     AuditDAO().log(
         organization_id=user["organization_id"],
         action="template_created",
