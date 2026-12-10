@@ -33,12 +33,15 @@ class EmailService:
         fmt: Optional[str] = None,
         schedule_id: Optional[str] = None,
         user_id: Optional[str] = None,
+        cc: Optional[List[str]] = None,
+        bcc: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]:
         report = self.report_dao.get_by_id(report_id, organization_id)
         if not report:
             raise ValueError("Report not found.")
 
-        target_fmt = (fmt or report.get("format") or "pdf").lower()
+        cfg = report.get("config") or {}
+        target_fmt = (fmt or cfg.get("requested_format") or report.get("format") or "pdf").lower()
         ext = "xlsx" if target_fmt == "excel" else target_fmt
         filename_safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in report.get("title", "report"))[:50]
         filename = f"{filename_safe}.{ext}"
@@ -56,13 +59,20 @@ class EmailService:
             "Regards,\nReportFlow Automated Reporting"
         )
 
+        cc_list = [e.strip() for e in (cc or []) if e and e.strip()]
+        bcc_list = [e.strip() for e in (bcc or []) if e and e.strip()]
+        to_list = [e.strip() for e in recipients if e and e.strip()]
+
         logs: List[Dict[str, Any]] = []
-        for recipient in recipients:
+        if cc_list or bcc_list:
+            # Shared multi-recipient envelope preserving To, CC, and BCC headers cleanly
             log = self._deliver_single(
                 organization_id=organization_id,
                 report_id=report_id,
                 schedule_id=schedule_id,
-                recipient=recipient,
+                recipient=to_list,
+                cc=cc_list,
+                bcc=bcc_list,
                 subject=email_subject,
                 body=email_body,
                 fmt=target_fmt,
@@ -71,6 +81,21 @@ class EmailService:
                 user_id=user_id,
             )
             logs.append(log)
+        else:
+            for recipient in to_list:
+                log = self._deliver_single(
+                    organization_id=organization_id,
+                    report_id=report_id,
+                    schedule_id=schedule_id,
+                    recipient=recipient,
+                    subject=email_subject,
+                    body=email_body,
+                    fmt=target_fmt,
+                    filename=filename,
+                    attachment_b64=attachment_b64,
+                    user_id=user_id,
+                )
+                logs.append(log)
         return logs
 
     def _deliver_single(
@@ -78,7 +103,7 @@ class EmailService:
         organization_id: str,
         report_id: str,
         schedule_id: Optional[str],
-        recipient: str,
+        recipient: Any,
         subject: str,
         body: str,
         fmt: str,
@@ -86,7 +111,18 @@ class EmailService:
         attachment_b64: str,
         user_id: Optional[str] = None,
         retry_count: int = 0,
+        cc: Optional[List[str]] = None,
+        bcc: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
+        to_list = [recipient] if isinstance(recipient, str) else list(recipient)
+        cc_list = list(cc or [])
+        bcc_list = list(bcc or [])
+        sent_to_label = ", ".join(to_list)
+        if cc_list:
+            sent_to_label += f" (CC: {', '.join(cc_list)})"
+        if bcc_list:
+            sent_to_label += f" (BCC: {len(bcc_list)})"
+
         status_val = "Simulated"
         provider_msg_id: Optional[str] = None
         err_msg: Optional[str] = None
@@ -94,13 +130,17 @@ class EmailService:
 
         if active_provider == "brevo":
             try:
-                payload = {
+                payload: Dict[str, Any] = {
                     "sender": {"name": "ReportFlow", "email": self.settings.BREVO_FROM_EMAIL.strip()},
-                    "to": [{"email": recipient}],
+                    "to": [{"email": r} for r in to_list],
                     "subject": subject,
                     "textContent": body,
                     "attachment": [{"name": filename, "content": attachment_b64}],
                 }
+                if cc_list:
+                    payload["cc"] = [{"email": c} for c in cc_list]
+                if bcc_list:
+                    payload["bcc"] = [{"email": b} for b in bcc_list]
                 headers = {
                     "api-key": self.settings.BREVO_API_KEY.strip(),
                     "Content-Type": "application/json",
@@ -122,7 +162,11 @@ class EmailService:
                 msg = EmailMessage()
                 sender = self.settings.SMTP_FROM_EMAIL.strip() or self.settings.SMTP_USER.strip()
                 msg["From"] = f"ReportFlow <{sender}>" if "<" not in sender else sender
-                msg["To"] = recipient
+                msg["To"] = ", ".join(to_list)
+                if cc_list:
+                    msg["Cc"] = ", ".join(cc_list)
+                if bcc_list:
+                    msg["Bcc"] = ", ".join(bcc_list)
                 msg["Subject"] = subject
                 msg.set_content(body)
 
@@ -150,9 +194,9 @@ class EmailService:
                 err_msg = f"SMTP error: {str(exc)[:250]}"
         elif active_provider == "resend":
             try:
-                payload = {
+                payload: Dict[str, Any] = {
                     "from": self.settings.RESEND_FROM_EMAIL,
-                    "to": [recipient],
+                    "to": to_list,
                     "subject": subject,
                     "text": body,
                     "attachments": [
@@ -162,6 +206,10 @@ class EmailService:
                         }
                     ],
                 }
+                if cc_list:
+                    payload["cc"] = cc_list
+                if bcc_list:
+                    payload["bcc"] = bcc_list
                 headers = {
                     "Authorization": f"Bearer {self.settings.RESEND_API_KEY}",
                     "Content-Type": "application/json",
@@ -187,7 +235,7 @@ class EmailService:
                 "organization_id": organization_id,
                 "report_id": report_id,
                 "schedule_id": schedule_id,
-                "sent_to": recipient,
+                "sent_to": sent_to_label,
                 "subject": subject,
                 "body_preview": body[:500],
                 "attachment_format": fmt,
@@ -207,7 +255,7 @@ class EmailService:
             resource_id=record["id"],
             user_id=user_id,
             level="error" if status_val == "Failed" else "success",
-            details={"sent_to": recipient, "report_id": report_id, "status": status_val, "error": err_msg},
+            details={"sent_to": sent_to_label, "report_id": report_id, "status": status_val, "error": err_msg},
         )
         return record
 
@@ -230,11 +278,14 @@ class EmailService:
         attachment_b64 = base64.b64encode(attachment_bytes).decode("ascii")
 
         new_retry_count = int(existing.get("retry_count", 0)) + 1
+        # Extract primary To addresses when retrying combined To/CC/BCC logs
+        raw_sent = existing["sent_to"].split(" (CC:")[0].split(" (BCC:")[0]
+        retry_targets = [r.strip() for r in raw_sent.split(",") if r.strip()]
         new_log = self._deliver_single(
             organization_id=organization_id,
             report_id=report_id,
             schedule_id=existing.get("schedule_id"),
-            recipient=existing["sent_to"],
+            recipient=retry_targets if len(retry_targets) > 1 else retry_targets[0],
             subject=existing["subject"],
             body=existing.get("body_preview") or "Retried automated report delivery.",
             fmt=fmt,

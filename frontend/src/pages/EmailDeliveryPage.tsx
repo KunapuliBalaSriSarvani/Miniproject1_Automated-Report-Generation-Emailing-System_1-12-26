@@ -16,6 +16,8 @@ export function EmailDeliveryPage() {
 
   const [reportId, setReportId] = useState('');
   const [recipients, setRecipients] = useState('');
+  const [ccRecipients, setCcRecipients] = useState('');
+  const [bccRecipients, setBccRecipients] = useState('');
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
   const [sending, setSending] = useState(false);
@@ -73,15 +75,25 @@ export function EmailDeliveryPage() {
     }
   };
 
+  const parseEmails = (raw: string) =>
+    raw
+      .split(/[,;]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    const list = recipients.split(',').map((s) => s.trim()).filter(Boolean);
+    const list = parseEmails(recipients);
+    const ccList = parseEmails(ccRecipients);
+    const bccList = parseEmails(bccRecipients);
     if (!reportId || !list.length) return;
     setSending(true);
     try {
       const res = await api.post<{ email_logs: EmailLogRecord[] }>('/api/emails/send', {
         report_id: reportId,
         recipients: list,
+        cc: ccList,
+        bcc: bccList,
         subject: subject || undefined,
         body: body || undefined,
       });
@@ -89,7 +101,8 @@ export function EmailDeliveryPage() {
       if (failed) {
         toast(failed.error_message || 'Email delivery failed. See Delivery Tracking Log.', 'error');
       } else {
-        toast(`Dispatched report to ${list.length} recipient(s) (${res.email_logs[0]?.status || 'Sent'}).`, 'success');
+        const total = list.length + ccList.length + bccList.length;
+        toast(`Dispatched report to ${total} recipient(s) (${res.email_logs[0]?.status || 'Sent'}).`, 'success');
       }
       await loadData();
     } catch (err: any) {
@@ -230,7 +243,7 @@ export function EmailDeliveryPage() {
             </div>
             <div>
               <label htmlFor="em-to" className="block text-xs font-medium text-slate-700 mb-1">
-                Recipients (comma-separated)
+                Recipients (To, comma or semicolon separated)
               </label>
               <input
                 id="em-to"
@@ -239,6 +252,35 @@ export function EmailDeliveryPage() {
                 value={recipients}
                 onChange={(e) => setRecipients(e.target.value)}
                 placeholder="e.g. colleague@company.com, manager@org.com"
+                className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm bg-white"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="em-cc" className="block text-xs font-medium text-slate-700 mb-1">
+                CC (optional, comma-separated)
+              </label>
+              <input
+                id="em-cc"
+                type="text"
+                value={ccRecipients}
+                onChange={(e) => setCcRecipients(e.target.value)}
+                placeholder="e.g. team-lead@company.com"
+                className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm bg-white"
+              />
+            </div>
+            <div>
+              <label htmlFor="em-bcc" className="block text-xs font-medium text-slate-700 mb-1">
+                BCC (optional, comma-separated)
+              </label>
+              <input
+                id="em-bcc"
+                type="text"
+                value={bccRecipients}
+                onChange={(e) => setBccRecipients(e.target.value)}
+                placeholder="e.g. archive@company.com, director@org.com"
                 className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm bg-white"
               />
             </div>

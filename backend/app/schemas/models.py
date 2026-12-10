@@ -69,6 +69,8 @@ class EmailDraftRequest(BaseModel):
 class SendReportEmailRequest(BaseModel):
     report_id: str
     recipients: List[EmailStr] = Field(min_length=1)
+    cc: List[EmailStr] = Field(default_factory=list)
+    bcc: List[EmailStr] = Field(default_factory=list)
     subject: Optional[str] = None
     body: Optional[str] = None
     format: Optional[Literal["pdf", "docx", "excel", "csv"]] = None

@@ -406,11 +406,19 @@ def test_word_docx_export_automl_whatif_kmeans_and_composable_qa(client):
 
     mail = client.post(
         "/api/emails/send",
-        json={"report_id": wrep_id, "recipients": ["reviewer@company.com"], "format": "docx"},
+        json={
+            "report_id": wrep_id,
+            "recipients": ["reviewer@company.com", "director@company.com"],
+            "cc": ["manager@company.com"],
+            "bcc": ["archive@company.com"],
+            "format": "docx",
+        },
         headers=headers,
     )
     assert mail.status_code == 200
     assert mail.json()["email_logs"][0]["attachment_format"] == "docx"
+    assert "CC: manager@company.com" in mail.json()["email_logs"][0]["sent_to"]
+    assert "BCC: 1" in mail.json()["email_logs"][0]["sent_to"]
 
 
 def test_top_performers_filtered_cohort_and_large_6500_row_speed(client):

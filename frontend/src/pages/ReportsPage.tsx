@@ -17,6 +17,8 @@ export function ReportsPage() {
   const [previewReport, setPreviewReport] = useState<ReportRecord | null>(null);
   const [emailReport, setEmailReport] = useState<ReportRecord | null>(null);
   const [recipients, setRecipients] = useState('');
+  const [ccRecipients, setCcRecipients] = useState('');
+  const [bccRecipients, setBccRecipients] = useState('');
   const [emailSubject, setEmailSubject] = useState('');
   const [emailBody, setEmailBody] = useState('');
   const [emailTone, setEmailTone] = useState<'executive' | 'coaching' | 'urgent' | 'friendly'>('executive');
@@ -91,10 +93,10 @@ export function ReportsPage() {
   const handleSendEmail = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!emailReport) return;
-    const list = recipients
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const parseList = (raw: string) => raw.split(/[,;]/).map((s) => s.trim()).filter(Boolean);
+    const list = parseList(recipients);
+    const ccList = parseList(ccRecipients);
+    const bccList = parseList(bccRecipients);
     if (!list.length) {
       toast('Enter at least one recipient email.', 'error');
       return;
@@ -104,11 +106,14 @@ export function ReportsPage() {
       const res = await api.post<{ email_logs: any[] }>('/api/emails/send', {
         report_id: emailReport.id,
         recipients: list,
+        cc: ccList,
+        bcc: bccList,
         subject: emailSubject,
         body: emailBody,
       });
       const statuses = res.email_logs.map((l) => l.status).join(', ');
-      toast(`Dispatched to ${list.length} recipient(s) (${statuses}).`, 'success');
+      const total = list.length + ccList.length + bccList.length;
+      toast(`Dispatched to ${total} recipient(s) (${statuses}).`, 'success');
       setEmailReport(null);
     } catch (err: any) {
       toast(err.message, 'error');
@@ -531,7 +536,7 @@ export function ReportsPage() {
 
           <div>
             <label htmlFor="email-to" className="block text-xs font-medium text-slate-700 mb-1">
-              Recipient Email(s) (comma-separated)
+              Recipient Email(s) (To, comma or semicolon separated)
             </label>
             <input
               id="email-to"
@@ -542,6 +547,35 @@ export function ReportsPage() {
               placeholder="e.g. colleague@company.com, lead@org.com"
               className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm bg-white"
             />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="email-cc" className="block text-xs font-medium text-slate-700 mb-1">
+                CC (optional)
+              </label>
+              <input
+                id="email-cc"
+                type="text"
+                value={ccRecipients}
+                onChange={(e) => setCcRecipients(e.target.value)}
+                placeholder="e.g. manager@org.com"
+                className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm bg-white"
+              />
+            </div>
+            <div>
+              <label htmlFor="email-bcc" className="block text-xs font-medium text-slate-700 mb-1">
+                BCC (optional)
+              </label>
+              <input
+                id="email-bcc"
+                type="text"
+                value={bccRecipients}
+                onChange={(e) => setBccRecipients(e.target.value)}
+                placeholder="e.g. audit@org.com"
+                className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm bg-white"
+              />
+            </div>
           </div>
 
           <div>
